@@ -1,0 +1,94 @@
+/** 版本紀錄 掃碼投影 
+ * 版本：20261227_v1
+ *
+ * ── 近 5 版更新概要 ──
+ * 20261227_v1（2026-12-27）
+ *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
+ *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
+ *   ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
+ *   ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
+ *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+ */
+/* 共用：加解密、配對服務連線、ICE。extension 與 phone-web 兩份必須完全相同 */
+const VERSION = '20261227_v1';
+const SC = (() => {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const chunked = (buf) => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
+  const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+  const randId = () => 'sc' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') + 'z';
+
+  /* 配對資料用 QR code 裡的一次性金鑰加密，配對服務看不到內容，也無法冒充任一端 */
+  const imp = (k) => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  async function seal(key, aad, obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, await imp(key), enc.encode(JSON.stringify(obj)));
+    return { iv: b64u(iv), c: chunked(c) };
+  }
+  async function open(key, aad, box) {
+    const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv), additionalData: enc.encode(aad) }, await imp(key), unb64(box.c));
+    return JSON.parse(dec.decode(p));
+  }
+
+  /* 配對服務（PeerServer 協定）。只轉送配對訊息，不傳影音 */
+  class Signal {
+    constructor(id) { this.id = id; this.token = rand(9); this.onmessage = () => {}; this.onstate = () => {}; this.closed = false; this.retry = 0; }
+    connect() {
+      return new Promise((ok, no) => {
+        if (this.closed) return no(new Error('closed'));
+        const q = new URLSearchParams({ key: SC_CONFIG.SIGNAL_KEY, id: this.id, token: this.token, version: '1.5.5' });
+        const ws = this.ws = new WebSocket(SC_CONFIG.SIGNAL_URL + '?' + q);
+        const to = setTimeout(() => { ws.close(); no(new Error('timeout')); }, 10000);
+        ws.onmessage = (e) => {
+          let m; try { m = JSON.parse(e.data); } catch { return; }
+          if (m.type === 'OPEN') {
+            clearTimeout(to); this.retry = 0; clearInterval(this.hb);
+            this.hb = setInterval(() => this.raw({ type: 'HEARTBEAT' }), 5000);
+            this.onstate(true); ok();
+          } else if (m.type === 'ERROR' || m.type === 'ID-TAKEN' || m.type === 'INVALID-KEY') { clearTimeout(to); no(new Error(m.type)); ws.close(); }
+          else this.onmessage(m);
+        };
+        ws.onclose = () => {
+          clearTimeout(to); clearInterval(this.hb); no(new Error('closed'));
+          if (this.closed || this.ws !== ws) return;
+          this.onstate(false);
+          setTimeout(() => this.connect().catch(() => {}), Math.min(30000, 1000 * 2 ** this.retry++));
+        };
+      });
+    }
+    raw(o) { if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify(o)); return true; } return false; }
+    send(type, dst, payload) { return this.raw({ type, dst, payload }); }
+    close() { this.closed = true; clearInterval(this.hb); if (this.ws) this.ws.close(); }
+  }
+
+  const waitIce = (pc, ms = 3000) => new Promise((r) => {
+    if (pc.iceGatheringState === 'complete') return r();
+    const t = setTimeout(r, ms);
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
+  });
+  const newPc = () => new RTCPeerConnection({ iceServers: SC_CONFIG.ICE_SERVERS });
+
+  /* 網址只接受 http／https，不接受夾帶帳號密碼的網址 */
+  function cleanUrl(s) {
+    s = String(s || '').trim();
+    if (!s || s.length > 2048) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s) || /^[^/:]+\.[^/:]+:\d+/.test(s)) s = 'https://' + s;
+    try {
+      const u = new URL(s);
+      if (!/^https?:$/.test(u.protocol) || u.username || u.password || !(u.hostname.includes('.') || u.hostname === 'localhost' || u.hostname.startsWith('['))) return null;
+      return u.href;
+    } catch { return null; }
+  }
+  const size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+  /* 三段字級，記在各自瀏覽器 */
+  function fontSeg(el) {
+    let cur = 'm'; try { cur = localStorage.getItem('sc-fs') || 'm'; } catch {}
+    const set = (v) => { document.documentElement.dataset.fs = v; try { localStorage.setItem('sc-fs', v); } catch {} for (const b of el.children) { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); } };
+    for (const [v, t] of [['s', '小'], ['m', '標準'], ['l', '大']]) { const b = document.createElement('button'); b.type = 'button'; b.className = 'segb'; b.dataset.v = v; b.textContent = t; b.onclick = () => set(v); el.append(b); }
+    set(cur);
+  }
+  return { rand, randId, seal, open, Signal, waitIce, newPc, cleanUrl, size, clock, fontSeg };
+})();

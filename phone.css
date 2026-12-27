@@ -1,0 +1,26 @@
+/** 版本紀錄 掃碼投影 
+ * 版本：20261227_v1
+ *
+ * ── 近 5 版更新概要 ──
+ * 20261227_v1（2026-12-27）
+ *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
+ *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
+ *   ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
+ *   ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
+ *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+ */
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+header{background:var(--band);color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+main{flex:1;width:100%;max-width:760px;margin:0 auto;padding:14px}
+footer{text-align:center;padding:10px 16px calc(16px + env(safe-area-inset-bottom))}
+.center{text-align:center;margin-top:8vh;padding:28px 20px}
+#pLive>*{margin-bottom:14px}
+.stat{display:flex;justify-content:space-between;align-items:center}
+.pill{font-size:var(--fs-note);padding:3px 12px;border-radius:99px;background:var(--sup);color:#3F5A3C;font-weight:600}
+.seg.wide{display:grid;grid-auto-columns:1fr}.seg.wide .segb{min-height:var(--ctl-l);font-size:var(--fs-body);min-width:0}
+#pv{width:100%;max-height:46vh;object-fit:contain;background:#1E1C1A;border-radius:10px;display:block;margin-bottom:12px}
+.card .note{margin:12px 0 0}
+#thumb{display:block;width:100%;max-height:38vh;object-fit:contain;background:var(--sup);border-radius:10px;margin:12px 0}
+.nav{justify-content:space-between}
+#seek{width:100%;height:var(--ctl);accent-color:var(--main);margin-top:8px}
+#vT{font-variant-numeric:tabular-nums}

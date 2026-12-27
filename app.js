@@ -1,0 +1,213 @@
+/** 版本紀錄 掃碼投影 
+ * 版本：20261227_v1
+ *
+ * ── 近 5 版更新概要 ──
+ * 20261227_v1（2026-12-27）
+ *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
+ *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
+ *   ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
+ *   ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
+ *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+ */
+/* 手機網頁：讀 QR code 參數 → 請求連線 → 點對點傳送相機、照片、影片、網址 */
+const $ = (id) => document.getElementById(id);
+const WHY = {
+  expired: ['QR code 已過期', '請掃描電腦上新的 QR code。'],
+  used: ['QR code 已經用過', '每個 QR code 只能用一次，請掃描電腦上新的 QR code。'],
+  unknown: ['QR code 無效', '請重新掃描電腦上的 QR code。'],
+  busy: ['電腦正在使用中', '請等目前的投影結束後再掃描。'],
+  denied: ['電腦端拒絕連線', '需要對方按「允許」才能投影，請重新掃碼。'],
+  timeout: ['電腦端沒有回應', '對方沒有在時間內按「允許」，請重新掃碼。'],
+  gone: ['找不到電腦', '電腦的接收頁可能已關閉，請重新開啟後再掃碼。'],
+  offline: ['無法連到配對服務', '請確認手機可以上網，再重新掃碼。'],
+  p2p: ['無法直接連線', '這個 Wi-Fi 可能禁止裝置互連。請開啟手機熱點，讓電腦連上熱點後再掃碼。'],
+  end: ['投影已結束', '要再投影，請重新掃描電腦上的 QR code。'],
+  noqr: ['請掃描 QR code', '在電腦的 Chrome 開啟「掃碼投影」，再用手機相機掃描畫面上的 QR code。'],
+  old: ['瀏覽器不支援', '請改用 Safari 或 Chrome 開啟，並更新到最新版本。']
+};
+const ERR = { codec: '這台電腦無法播放這個影片格式，請改用 MP4（H.264）影片。', type: '不支援這種檔案格式。', size: '檔案太大，無法傳送。', broken: '傳送不完整，請再試一次。', image: '電腦無法顯示這張照片。', url: '網址格式不正確。', play: '電腦沒有自動播放，請在電腦上按播放鍵。' };
+let pc, dc, sig, live = false, done = false, vTx, aTx, cam = null, mic = null, facing = 'environment', camBusy = false, job = null, seq = 0, photos = [], at = 0, thumbUrl = '', dur = 0, seeking = false, wake = null, connT, dropT;
+
+function info(t, m, spin = false) { $('iT').textContent = t; $('iM').textContent = m; $('spin').hidden = !spin; $('iC').hidden = true; $('pInfo').hidden = false; $('pLive').hidden = true; }
+function stop(why) {
+  if (done) return; done = true; live = false; clearTimeout(connT); clearTimeout(dropT);
+  stopCam(); job = null; sig && sig.close(); if (pc) { pc.onconnectionstatechange = null; pc.close(); }
+  wake?.release().catch(() => {}); info(...WHY[why]);
+}
+const say = (t, c = '') => { $('msg').textContent = t; $('msg').className = 'msg ' + c; };
+const tx = (o) => { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); };
+function device() {
+  const u = navigator.userAgent;
+  if (/iPhone|iPod/.test(u)) return 'iphone';
+  if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'ipad';
+  if (/Android/.test(u)) return /Mobile/.test(u) ? 'phone' : 'tablet';
+  return 'other';
+}
+
+/* ── 連線 ── */
+async function start() {
+  const h = new URLSearchParams(location.hash.slice(1)), p = h.get('p') || '', t = h.get('t') || '', k = h.get('k') || '';
+  history.replaceState(null, '', location.pathname);          /* 金鑰不留在網址列與瀏覽紀錄 */
+  if (h.get('v') !== '1' || !/^sc[0-9a-f]{32}z$/.test(p) || !/^[\w-]{11}$/.test(t) || !/^[\w-]{22}$/.test(k)) return stop('noqr');
+  if (!window.RTCPeerConnection || !window.crypto?.subtle) return stop('old');
+  info('連線中', '正在通知電腦…', true);
+  sig = new SC.Signal(SC.randId());
+  pc = SC.newPc();
+  vTx = pc.addTransceiver('video', { direction: 'sendonly' }).sender;
+  aTx = pc.addTransceiver('audio', { direction: 'sendonly' }).sender;
+  dc = pc.createDataChannel('sc', { ordered: true }); dc.binaryType = 'arraybuffer';
+  dc.onmessage = onData; dc.onclose = () => stop('end');
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState; clearTimeout(dropT);
+    if (s === 'failed') stop(live ? 'end' : 'p2p');
+    else if (s === 'disconnected') { say('連線不穩定，正在等待恢復…', 'e'); dropT = setTimeout(() => stop('end'), 10000); }
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    await Promise.all([SC.waitIce(pc), sig.connect()]);
+  } catch { return stop('offline'); }
+  if (done) return;
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
+  let answered = false;
+  sig.onmessage = async (m) => {
+    if (answered || m.src !== p) return;
+    if (m.type === 'EXPIRE') return stop('gone');
+    if (m.type !== 'ANSWER' || !m.payload || m.payload.t !== t) return;
+    if (m.payload.reject) return stop(Object.hasOwn(WHY, m.payload.reject) ? m.payload.reject : 'unknown');
+    answered = true;
+    try {
+      const b = await SC.open(k, 'answer|' + t, m.payload);
+      info('連線中', '電腦已允許，正在建立直接連線…', true);
+      connT = setTimeout(() => { if (!live) stop('p2p'); }, SC_CONFIG.CONNECT_SECONDS * 1000);
+      await pc.setRemoteDescription({ type: 'answer', sdp: b.sdp });
+    } catch { stop('unknown'); }
+  };
+  const box = await SC.seal(k, 'offer|' + t, { sdp: pc.localDescription.sdp, dev: device(), code });
+  if (!sig.send('OFFER', p, { t, ...box })) return stop('offline');
+  info('等待電腦按「允許」', '請確認電腦顯示的數字與下面相同。', true); $('iC').textContent = code; $('iC').hidden = false;
+  setTimeout(() => { if (!answered) stop('timeout'); }, (SC_CONFIG.ASK_SECONDS + 10) * 1000);
+}
+function ready() {
+  if (live || done) return;
+  live = true; clearTimeout(connT); sig.close(); $('pInfo').hidden = true; $('pLive').hidden = false; keepAwake();
+}
+const keepAwake = () => navigator.wakeLock?.request('screen').then((w) => { wake = w; }).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (live && !document.hidden) { keepAwake(); $('pv').play().catch(() => {}); } });
+
+function onData(e) {
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  switch (m.k) {
+    case 'ready': ready(); break;
+    case 'got': if (job && job.id === m.id) { $('xB').style.width = m.pct + '%'; } break;
+    case 'shown': endJob(m.id); say(m.kind === 'video' ? '影片已在電腦播放。' : '照片已投影。', 'ok'); if (m.kind === 'video') $('vidCtl').hidden = false; break;
+    case 'time': dur = m.d; if (!seeking) $('seek').value = dur ? m.t / dur * 1000 : 0; $('vT').textContent = SC.clock(m.t) + ' / ' + SC.clock(dur); $('bPlay').textContent = m.p ? '播放' : '暫停'; $('bPlay').dataset.p = m.p ? '1' : ''; break;
+    case 'err': if (m.id) endJob(m.id); say(ERR[m.c] || '發生錯誤，請再試一次。', 'e'); break;
+    case 'opened': say('電腦已開啟網址。', 'ok'); break;
+    case 'skipped': say('電腦端略過了這個網址。'); break;
+  }
+}
+
+/* ── 分頁 ── */
+$('tabs').onclick = (e) => { const p = e.target.dataset.p; if (!p) return; for (const b of $('tabs').children) { b.classList.toggle('on', b.dataset.p === p); $(b.dataset.p).hidden = b.dataset.p !== p; } say(''); };
+
+/* ── 相機 ── */
+function camErr(e) { say({ NotAllowedError: '沒有使用權限，請在瀏覽器設定允許後再試。', NotFoundError: '找不到相機或麥克風。', NotReadableError: '相機正被其他 App 使用。' }[e.name] || '無法開啟相機或麥克風。', 'e'); }
+async function startCam() {
+  if (camBusy) return; camBusy = true; $('bCam').disabled = $('bFlip').disabled = true;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw { name: '' };
+    cam?.stop(); cam = null;                                       /* iOS 一次只能開一個鏡頭 */
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    const tr = s.getVideoTracks()[0];
+    if (!live) return tr.stop();
+    cam = tr; tr.onended = () => { if (cam === tr) { stopCam(); tx({ k: 'clear' }); say('相機已停止。'); } };
+    if ('contentHint' in tr) tr.contentHint = 'detail';
+    await vTx.replaceTrack(tr);
+    try { const q = vTx.getParameters(); if (q.encodings?.length) { q.encodings[0].maxBitrate = 8e6; await vTx.setParameters(q); } } catch {}
+    $('pv').srcObject = new MediaStream([tr]); $('pv').hidden = false; $('bCam').hidden = true; $('camOn').hidden = false;
+    cancelJob(false); $('vidCtl').hidden = true; tx({ k: 'camera' }); say('相機投影中。', 'ok');
+  } catch (e) { stopCam(); tx({ k: 'clear' }); camErr(e); }
+  finally { camBusy = false; $('bCam').disabled = $('bFlip').disabled = false; }
+}
+function setMic(tr) { mic?.stop(); mic = tr; aTx?.replaceTrack(tr).catch(() => {}); $('bMic').textContent = tr ? '關閉麥克風' : '開啟麥克風'; $('bMic').setAttribute('aria-pressed', !!tr); }
+function stopCam() {
+  const had = !!cam; if (cam) { cam.onended = null; cam.stop(); } cam = null; if (had) vTx?.replaceTrack(null).catch(() => {});
+  setMic(null); $('pv').srcObject = null; $('pv').hidden = true; $('bCam').hidden = false; $('camOn').hidden = true;
+}
+$('bCam').onclick = startCam;
+$('bFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+$('bCamX').onclick = () => { stopCam(); tx({ k: 'clear' }); say('已停止相機。'); };
+$('bMic').onclick = async () => {
+  if (mic) return setMic(null);
+  $('bMic').disabled = true;
+  try { const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); const tr = s.getAudioTracks()[0]; if (cam && live) setMic(tr); else tr.stop(); } catch (e) { camErr(e); }
+  $('bMic').disabled = false;
+};
+
+/* ── 傳檔：照片、影片共用 ── */
+function lock(on) { for (const id of ['bPic', 'bPrev', 'bNext', 'bVid', 'bCam']) $(id).disabled = on; if (!on) nav(); }
+function endJob(id) { if (job && job.id === id) { job = null; $('xfer').hidden = true; lock(false); } }
+function cancelJob(tell = true) { if (!job) return; const id = job.id; endJob(id); tx({ k: 'cancel' }); if (tell) say('已取消傳送。'); }
+$('bCancel').onclick = () => cancelJob();
+function drain() {
+  return new Promise((r) => { if (dc.bufferedAmount < 1 << 20) return r(); dc.bufferedAmountLowThreshold = 512 << 10; const t = setInterval(chk, 200); function chk() { if (dc.readyState !== 'open' || dc.bufferedAmount <= 512 << 10) { clearInterval(t); dc.removeEventListener('bufferedamountlow', chk); r(); } } dc.addEventListener('bufferedamountlow', chk); });
+}
+async function send(blob, kind, mime) {
+  if (cam) stopCam();
+  const j = job = { id: ++seq }; lock(true);
+  $('xT').textContent = '正在傳送' + (kind === 'photo' ? '照片' : '影片') + '（' + SC.size(blob.size) + '）'; $('xB').style.width = '0'; $('xfer').hidden = false; $('vidCtl').hidden = true; say('');
+  try {
+    tx({ k: 'file', id: j.id, kind, mime, size: blob.size });
+    const n = Math.min(65536, pc.sctp?.maxMessageSize || 16384);
+    for (let o = 0; o < blob.size; o += n * 16) {
+      const a = await blob.slice(o, o + n * 16).arrayBuffer();
+      for (let i = 0; i < a.byteLength; i += n) { await drain(); if (job !== j || dc.readyState !== 'open') return; dc.send(a.slice(i, i + n)); }
+    }
+    tx({ k: 'end', id: j.id });
+  } catch { if (job === j) { cancelJob(false); say('讀取檔案失敗，請再試一次。', 'e'); } }
+}
+
+/* ── 照片 ── */
+function nav() { $('bPrev').disabled = at <= 0; $('bNext').disabled = at >= photos.length - 1; }
+async function sendPhoto() {
+  lock(true); const src = URL.createObjectURL(photos[at]); let blob = null;
+  try {
+    const im = new Image(); im.src = src; await im.decode();
+    const s = Math.min(1, 2560 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', .9)); c.width = c.height = 0;
+  } catch {}
+  URL.revokeObjectURL(src);
+  $('picNav').hidden = false; $('picN').textContent = (at + 1) + ' / ' + photos.length;
+  if (!live) return;
+  if (!blob) { lock(false); $('thumb').hidden = true; return say('無法讀取這張照片，請換一張或改用 JPG。', 'e'); }
+  if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = URL.createObjectURL(blob); $('thumb').src = thumbUrl; $('thumb').hidden = false;
+  send(blob, 'photo', 'image/jpeg');
+}
+$('bPic').onclick = () => $('fPic').click();
+$('fPic').onchange = () => { const f = [...$('fPic').files]; $('fPic').value = ''; if (!f.length) return; photos = f; at = 0; sendPhoto(); };
+$('bPrev').onclick = () => { if (at > 0) { at--; sendPhoto(); } };
+$('bNext').onclick = () => { if (at < photos.length - 1) { at++; sendPhoto(); } };
+
+/* ── 影片 ── */
+$('bVid').onclick = () => $('fVid').click();
+$('fVid').onchange = () => {
+  const f = $('fVid').files[0]; $('fVid').value = ''; if (!f) return;
+  const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[(f.name.split('.').pop() || '').toLowerCase()] || f.type;
+  if (!['video/mp4', 'video/quicktime', 'video/webm'].includes(mime)) return say(ERR.type + '請改用 MP4、MOV 或 WebM。', 'e');
+  if (!f.size) return say('這個檔案是空的。', 'e');
+  if (f.size > SC_CONFIG.MAX_VIDEO) return say('影片超過 1 GB，無法傳送。', 'e');
+  send(f, 'video', mime);
+};
+$('bPlay').onclick = () => tx({ k: $('bPlay').dataset.p ? 'play' : 'pause' });
+$('seek').oninput = () => { seeking = true; $('vT').textContent = SC.clock($('seek').value / 1000 * dur) + ' / ' + SC.clock(dur); };
+$('seek').onchange = () => { seeking = false; tx({ k: 'seek', s: $('seek').value / 1000 * dur }); };
+
+/* ── 網址 ── */
+$('fUrl').onsubmit = (e) => { e.preventDefault(); const u = SC.cleanUrl($('iUrl').value); if (!u) return say('請輸入正確的網址，例如 https://www.example.com', 'e'); $('iUrl').value = u; tx({ k: 'url', u }); say('已傳送，等待電腦端開啟。'); };
+$('bEnd').onclick = () => stop('end');
+/* 開著舊分頁再次掃碼時，網址只變更 # 後面的內容，要重新載入才會連線 */
+window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
+$('ver').textContent = '版本 ' + VERSION; SC.fontSeg($('fs'));
+start();
