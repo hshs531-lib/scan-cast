@@ -1,9 +1,13 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v3
+  版本：20261227_v4
   
   ── 近 5 版更新概要 ──
+  20261227_v4（2026-12-27）
+    ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
+    ・刪除錄影後改顯示已刪除，不再停留在錄影完成
+    ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
   20261227_v3（2026-12-27）
     ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
     ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
@@ -32,8 +36,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; connect-src wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
 <title>掃碼投影</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="ui.css?v=20261227_v3">
-<link rel="stylesheet" href="phone.css?v=20261227_v3">
+<link rel="stylesheet" href="ui.css?v=20261227_v4">
+<link rel="stylesheet" href="phone.css?v=20261227_v4">
 </head>
 <body>
 <header><h1>掃碼投影</h1><div id="fs" class="seg" role="group" aria-label="字級"></div></header>
@@ -69,8 +73,8 @@
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　內容直接傳到電腦，不存到雲端。投影時請不要關閉或切換這個頁面。</footer>
-<script src="config.js?v=20261227_v3"></script>
-<script src="common.js?v=20261227_v3"></script>
-<script src="app.js?v=20261227_v3"></script>
+<script src="config.js?v=20261227_v4"></script>
+<script src="common.js?v=20261227_v4"></script>
+<script src="app.js?v=20261227_v4"></script>
 </body>
 </html>
