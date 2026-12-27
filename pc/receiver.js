@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v4
+ * 版本：20261227_v5
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v5（2026-12-27）
+ *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
+ *   ・可播放測試音，並測試能否錄到電腦聲音
+ *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
+ *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
+ *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
+ *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  * 20261227_v4（2026-12-27）
  *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
  *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
@@ -115,7 +122,7 @@ async function allow() {
   const r = req, p = pc = SC.newPc();
   try {
     const live = new MediaStream(); $('live').srcObject = live;
-    p.ontrack = (e) => live.addTrack(e.track);
+    p.ontrack = (e) => { if (e.track.kind === 'video') live.addTrack(e.track); else REC.phoneStream(new MediaStream([e.track])); };   /* 手機聲音交給錄影模組，預設不從喇叭播出 */
     p.ondatachannel = (e) => { if (p !== pc || dc) return; dc = e.channel; dc.binaryType = 'arraybuffer'; dc.onmessage = onData; dc.onclose = () => p === pc && finish('對方已結束投影。'); dc.onopen = hello; if (dc.readyState === 'open') hello(); };
     p.onconnectionstatechange = () => {
       if (p !== pc) return; const s = p.connectionState; clearTimeout(dropT);
@@ -149,7 +156,7 @@ function finish(msg, cls = '') {
   if (state !== 'live' && state !== 'conn') return;
   clearTimeout(connT); clearTimeout(dropT);
   const p = pc; pc = null; dc = null; req = null; file = null; p && p.close();
-  clearMedia(); hideUrl(); $('live').srcObject = null; wake?.release().catch(() => {}); wake = null;
+  clearMedia(); hideUrl(); $('live').srcObject = null; REC.phoneStream(null); wake?.release().catch(() => {}); wake = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   newQr(msg, cls);
 }
@@ -181,6 +188,8 @@ function onData(e) {
     case 'play': if (!clip.hidden) clip.play().catch(() => tx({ k: 'err', c: 'play' })); break;
     case 'pause': if (!clip.hidden) clip.pause(); break;
     case 'seek': if (!clip.hidden && Number.isFinite(m.s) && Number.isFinite(clip.duration)) clip.currentTime = Math.min(Math.max(0, m.s), clip.duration); break;
+    case 'micask': REC.phoneAsk().then((y) => tx({ k: y ? 'micok' : 'micno' })); break;
+    case 'mic': if (m.on === true) REC.phoneOn(); else REC.phoneOff(); break;
     case 'url': {
       const u = SC.cleanUrl(m.u); if (!u) return tx({ k: 'err', c: 'url' });
       pendingUrl = u; $('uHost').textContent = new URL(u).host; $('uFull').textContent = u; $('ask2').hidden = false; break;
@@ -239,6 +248,7 @@ $('bSkip').onclick = () => { hideUrl(); tx({ k: 'skipped' }); };
 window.addEventListener('beforeunload', (e) => { if (state === 'live') e.preventDefault(); });
 window.addEventListener('pagehide', () => { sig.close(); pc && pc.close(); });
 
+window.addEventListener('sc-mic-off', () => tx({ k: 'micoff' }));
 window.addEventListener('sc-rec', (e) => tx({ k: 'rec', on: e.detail }));
 
 /* ── 啟動 ── */

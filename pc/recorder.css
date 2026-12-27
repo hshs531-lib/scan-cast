@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v4
+ * 版本：20261227_v5
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v5（2026-12-27）
+ *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
+ *   ・可播放測試音，並測試能否錄到電腦聲音
+ *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
+ *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
+ *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
+ *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  * 20261227_v4（2026-12-27）
  *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
  *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
@@ -27,7 +34,7 @@
  */
 #rPanel{width:90%;max-width:1600px;margin:16px auto 0}
 .rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.rhead h2{margin:0}
-.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px 32px;align-items:start}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:18px 32px;align-items:start}
 .rrow{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 12px;align-items:center;margin-bottom:12px}
 .rlab{font-weight:600}
 .rsrc{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}.rsrc .segb{min-width:0;padding:0 4px}
@@ -36,7 +43,13 @@
 .volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:3.4em;text-align:end;font-variant-numeric:tabular-nums}
 select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit}
 .rdir{margin-top:12px;align-items:start}.rdir p{margin:0 0 6px;overflow-wrap:anywhere}
-.meter{height:6px;margin:4px 0 0}
+.meter{flex:1;height:10px;margin:4px 0}.meter i{transition:width .08s linear}
+.rtop{max-width:760px}.rsrc .segb{white-space:nowrap}
+.rrow.top{align-items:start}.rrow.top>.rlab{line-height:var(--ctl)}.rrow .note{margin:4px 0}.rrow .acts{margin:8px 0}
+.volr .mst{width:5em;font-size:var(--fs-note);font-weight:600}.mst.ok{color:var(--main)}.mst.e{color:var(--err)}
+#rCamV{display:block;width:180px;height:180px;object-fit:cover;background:#1E1C1A;border-radius:10px}#rCamV.cir{border-radius:50%}#rCamV.mir{transform:scaleX(-1)}
+.rend{border-top:1px solid var(--line);margin-top:8px;padding-top:14px}.rend #rGo{max-width:32em}
+#rAsk{max-width:min(480px,92vw);color:var(--ink)}#rAsk::backdrop{background:rgba(62,58,54,.45)}
 .rgo{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.rgo #rGo{flex:1;min-width:13em}
 #rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
 #rList{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}

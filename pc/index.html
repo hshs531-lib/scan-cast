@@ -1,9 +1,16 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v4
+  版本：20261227_v5
   
   ── 近 5 版更新概要 ──
+  20261227_v5（2026-12-27）
+    ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
+    ・可播放測試音，並測試能否錄到電腦聲音
+    ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
+    ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
+    ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
+    ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
   20261227_v4（2026-12-27）
     ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
     ・刪除錄影後改顯示已刪除，不再停留在錄影完成
@@ -34,11 +41,11 @@
 <title>掃碼投影</title>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="icon.svg?v=20261227_v4">
-<link rel="manifest" href="app.webmanifest?v=20261227_v4">
-<link rel="stylesheet" href="../ui.css?v=20261227_v4">
-<link rel="stylesheet" href="receiver.css?v=20261227_v4">
-<link rel="stylesheet" href="recorder.css?v=20261227_v4">
+<link rel="icon" href="icon.svg?v=20261227_v5">
+<link rel="manifest" href="app.webmanifest?v=20261227_v5">
+<link rel="stylesheet" href="../ui.css?v=20261227_v5">
+<link rel="stylesheet" href="receiver.css?v=20261227_v5">
+<link rel="stylesheet" href="recorder.css?v=20261227_v5">
 </head>
 <body>
 <header id="top">
@@ -48,12 +55,32 @@
 </header>
 <section id="rPanel" class="card" aria-label="螢幕錄影" hidden>
   <div class="rhead"><h2>螢幕錄影</h2><button id="rClose" class="btn ghost" type="button">收合</button></div>
+  <div class="rrow rtop" data-lock><span class="rlab">錄影範圍</span><div id="rSrc" class="seg rsrc" role="group" aria-label="錄影範圍"><button class="segb" type="button" data-v="tab">投影分頁</button><button class="segb" type="button" data-v="window">視窗</button><button class="segb" type="button" data-v="screen">整個螢幕</button><button class="segb" type="button" data-v="audio">只錄聲音</button></div></div>
   <div class="rgrid">
     <div>
-      <div class="rrow" data-lock><span class="rlab">錄影範圍</span><div id="rSrc" class="seg rsrc" role="group" aria-label="錄影範圍"><button class="segb" type="button" data-v="tab">投影分頁</button><button class="segb" type="button" data-v="window">視窗</button><button class="segb" type="button" data-v="screen">整個螢幕</button><button class="segb" type="button" data-v="audio">只錄聲音</button></div></div>
-      <div class="rrow"><label class="chk"><input id="rMic" type="checkbox">麥克風</label><div data-lock><select id="rMicId" aria-label="選擇麥克風"><option value="">預設麥克風</option></select></div><span class="note">音量</span><div><div class="volr"><input id="rMicVol" type="range" min="0" max="200" step="5" aria-label="麥克風音量"><span id="rMicVolN"></span></div><div class="bar meter"><i id="rMeter"></i></div></div></div>
-      <div class="rrow"><span data-lock><label class="chk"><input id="rPc" type="checkbox">電腦聲音</label></span><div class="volr"><input id="rPcVol" type="range" min="0" max="200" step="5" aria-label="電腦聲音音量"><span id="rPcVolN"></span></div></div>
-      <p class="note">要錄電腦聲音，Chrome 詢問時請勾選「同時分享音訊」。只錄單一視窗時通常沒有聲音。</p>
+      <div class="rrow top"><label class="rlab" for="rMicId">麥克風</label><div>
+        <select id="rMicId"></select><p id="rMicN" class="note"></p>
+        <div class="volr"><input id="rMicVol" type="range" min="0" max="200" step="5" aria-label="麥克風音量"><span id="rMicVolN"></span></div>
+        <div class="volr"><div class="bar meter"><i id="rMeter"></i></div><span id="rMicS" class="mst"></span></div><p id="rMicU" class="note"></p>
+        <div class="acts"><button id="rTest" class="btn ghost" type="button">測試麥克風</button><button id="rTry" class="btn ghost" type="button">錄 3 秒試聽</button></div>
+      </div></div>
+      <div class="rrow top"><span data-lock><label class="chk"><input id="rPc" type="checkbox">電腦聲音</label></span><div>
+        <div class="volr"><input id="rPcVol" type="range" min="0" max="200" step="5" aria-label="電腦聲音音量"><span id="rPcVolN"></span></div>
+        <div class="volr"><div class="bar meter"><i id="rPcMeter"></i></div><span class="mst"></span></div>
+        <div class="acts"><button id="rTone" class="btn ghost" type="button">播放測試音</button><button id="rPcT" class="btn ghost" type="button">測試能否錄到</button></div>
+        <p class="note">Chrome 詢問時請勾選「同時分享音訊」。只錄單一視窗時通常沒有聲音。</p>
+        <label class="chk"><input id="rSpk" type="checkbox">手機聲音從喇叭播出</label>
+      </div></div>
+    </div>
+    <div>
+      <div class="rrow top"><label class="chk"><input id="rCam" type="checkbox">攝影機</label><div>
+        <select id="rCamId" aria-label="選擇攝影機"></select><p class="note">勾選時，開始錄影就會開啟攝影機，並把畫面錄進影片。不想入鏡請先取消。</p>
+        <div class="acts"><button id="rCamP" class="btn ghost" type="button">預覽攝影機</button></div>
+        <div id="rCamBox" hidden><video id="rCamV" muted playsinline></video></div>
+      </div></div>
+      <div class="rrow"><span class="rlab">小視窗</span><div class="acts"><div id="rShape" class="seg" role="group" aria-label="小視窗形狀"><button class="segb" type="button" data-v="c">圓形</button><button class="segb" type="button" data-v="s">方形</button></div><div id="rSize" class="seg" role="group" aria-label="小視窗大小"><button class="segb" type="button" data-v="s">小</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="l">大</button></div></div></div>
+      <div class="rrow"><span class="rlab">位置</span><div><div id="rPos" class="seg" role="group" aria-label="小視窗位置"><button class="segb" type="button" data-v="br">右下</button><button class="segb" type="button" data-v="bl">左下</button><button class="segb" type="button" data-v="tr">右上</button><button class="segb" type="button" data-v="tl">左上</button></div></div></div>
+      <div class="checks"><label class="chk"><input id="rMir" type="checkbox">左右鏡像</label></div>
     </div>
     <div>
       <div class="rrow" data-lock><span class="rlab">每秒格數</span><div><div id="rFps" class="seg" role="group" aria-label="每秒格數"><button class="segb" type="button" data-v="15">15</button><button class="segb" type="button" data-v="30">30</button><button class="segb" type="button" data-v="60">60</button></div></div></div>
@@ -63,15 +90,17 @@
       <div class="rrow rdir"><span class="rlab">存放位置</span><div><p id="rDir"></p><div class="acts"><button id="rDirB" class="btn ghost" type="button">指定資料夾</button><button id="rDirX" class="btn ghost" type="button" hidden>改回每次詢問</button></div></div></div>
       <p class="note">Chrome 不允許選「桌面」「文件」「下載」本身時，請在裡面新增一個資料夾再選。</p>
     </div>
-    <div>
-      <div id="rPrevBox" hidden><video id="rPrev" muted playsinline></video></div>
-      <div class="rgo"><button id="rGo" class="btn" type="button">開始錄影</button><button id="rPause" class="btn ghost" type="button" hidden>暫停</button><button id="rShot" class="btn ghost" type="button">截圖</button></div>
-      <p id="rMsg" class="msg" role="status"></p>
-      <p class="note">在這個頁面可用快速鍵：F2 開始或停止，F3 暫停，F6 截圖。影片只存在這台電腦，不會上傳。錄到他人的臉或聲音前，請先告知並取得同意。</p>
-    </div>
+  </div>
+  <div class="rend">
+    <div id="rPrevBox" hidden><video id="rPrev" muted playsinline></video></div>
+    <div class="rgo"><button id="rGo" class="btn" type="button">開始錄影</button><button id="rPause" class="btn ghost" type="button" hidden>暫停</button><button id="rShot" class="btn ghost" type="button">截圖</button></div>
+    <p id="rMsg" class="msg" role="status"></p>
+    <p class="note">在這個頁面可用快速鍵：F2 開始或停止，F3 暫停，F6 截圖。影片只存在這台電腦，不會上傳。錄到他人的臉或聲音前，請先告知並取得同意。</p>
   </div>
   <div id="rOut" hidden><p class="rlab">還沒儲存的錄影</p><ul id="rList"></ul></div>
 </section>
+<dialog id="rAsk" class="card" aria-labelledby="rAskT"><p id="rAskT"></p><div class="acts"><button id="rAskY" class="btn" type="button">確定</button><button id="rAskN" class="btn ghost" type="button">取消</button></div></dialog>
+<audio id="spk" autoplay muted></audio>
 <main>
   <section id="pSet" class="card narrow" hidden>
     <h2>設定手機網頁網址</h2>
@@ -118,9 +147,9 @@
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　影音由手機直接傳到這台電腦，不經過中繼伺服器，投影內容關閉本頁後不留存。</footer>
-<script src="../config.js?v=20261227_v4"></script>
-<script src="../common.js?v=20261227_v4"></script>
-<script src="recorder.js?v=20261227_v4"></script>
-<script type="module" src="receiver.js?v=20261227_v4"></script>
+<script src="../config.js?v=20261227_v5"></script>
+<script src="../common.js?v=20261227_v5"></script>
+<script src="recorder.js?v=20261227_v5"></script>
+<script type="module" src="receiver.js?v=20261227_v5"></script>
 </body>
 </html>
