@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v4
+ * 版本：20261227_v5
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v5（2026-12-27）
+ *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
+ *   ・可播放測試音，並測試能否錄到電腦聲音
+ *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
+ *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
+ *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
+ *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  * 20261227_v4（2026-12-27）
  *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
  *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
@@ -49,7 +56,7 @@ let pc, dc, sig, live = false, done = false, vTx, aTx, cam = null, mic = null, f
 function info(t, m, spin = false) { $('iT').textContent = t; $('iM').textContent = m; $('spin').hidden = !spin; $('iC').hidden = true; $('pInfo').hidden = false; $('pLive').hidden = true; }
 function stop(why) {
   if (done) return; done = true; live = false; clearTimeout(connT); clearTimeout(dropT);
-  stopCam(); job = null; sig && sig.close(); if (pc) { pc.onconnectionstatechange = null; pc.close(); }
+  stopCam(); micOff(false); job = null; sig && sig.close(); if (pc) { pc.onconnectionstatechange = null; pc.close(); }
   wake?.release().catch(() => {}); info(...WHY[why]);
 }
 const say = (t, c = '') => { $('msg').textContent = t; $('msg').className = 'msg ' + c; };
@@ -135,6 +142,8 @@ function onData(e) {
     case 'shown': endJob(m.id); say(m.kind === 'video' ? '影片已在電腦播放。' : '照片已投影。', 'ok'); if (m.kind === 'video') $('vidCtl').hidden = false; break;
     case 'time': dur = m.d; if (!seeking) $('seek').value = dur ? m.t / dur * 1000 : 0; $('vT').textContent = SC.clock(m.t) + ' / ' + SC.clock(dur); $('bPlay').textContent = m.p ? '播放' : '暫停'; $('bPlay').dataset.p = m.p ? '1' : ''; break;
     case 'err': if (m.id) endJob(m.id); say(ERR[m.c] || '發生錯誤，請再試一次。', 'e'); break;
+    case 'micok': case 'micno': micAns?.(m.k === 'micok'); break;
+    case 'micoff': if (mic) { micOff(false); say('電腦已改用其他麥克風，手機停止收音。'); } break;
     case 'rec': $('recOn').hidden = !m.on; break;
     case 'opened': say('電腦已開啟網址。', 'ok'); break;
     case 'skipped': say('電腦端略過了這個網址。'); break;
@@ -163,20 +172,33 @@ async function startCam() {
   } catch (e) { stopCam(); tx({ k: 'clear' }); camErr(e); }
   finally { camBusy = false; $('bCam').disabled = $('bFlip').disabled = false; }
 }
-function setMic(tr) { mic?.stop(); mic = tr; aTx?.replaceTrack(tr).catch(() => {}); $('bMic').textContent = tr ? '關閉麥克風' : '開啟麥克風'; $('bMic').setAttribute('aria-pressed', !!tr); }
+/* ── 麥克風：先問電腦，確認電腦沒有同時收音才開啟 ── */
+let micAns = null, micFrom = '', micBusy = false, lvCtx = null, lvT = 0;
+function micUi() { const on = !!mic; $('micOn').hidden = !on; $('bMic').textContent = on ? '關閉麥克風' : '開啟麥克風'; $('bMic').setAttribute('aria-pressed', on); $('bMp').textContent = on ? '停止收音' : '開始收音'; $('bMp').classList.toggle('danger', on); $('bMic').disabled = $('bMp').disabled = micBusy; }
+function micOff(tell = true) { clearInterval(lvT); $('mLv').style.width = '0'; lvCtx?.close().catch(() => {}); lvCtx = null; const had = mic; mic = null; micFrom = ''; if (had) { had.onended = null; had.stop(); aTx?.replaceTrack(null).catch(() => {}); if (tell) tx({ k: 'mic', on: false }); } micUi(); }
+async function micStart(from) {
+  if (micBusy) return; if (mic) { micOff(); return say('已停止收音。'); }
+  if (!navigator.mediaDevices?.getUserMedia) return camErr({ name: '' });
+  micBusy = true; micUi(); say('正在詢問電腦…');
+  const yes = await new Promise((r) => { const t = setTimeout(() => r(null), 60000); micAns = (v) => { clearTimeout(t); r(v); }; tx({ k: 'micask' }); }); micAns = null;
+  if (!live) { micBusy = false; return; }
+  if (!yes) { micBusy = false; micUi(); return say(yes === null ? '電腦沒有回應，請再試一次。' : '電腦正在使用自己的麥克風，沒有改用手機。', 'e'); }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), tr = s.getAudioTracks()[0];
+    if (!live) { tr.stop(); micBusy = false; return; }
+    mic = tr; micFrom = from; tr.onended = () => { micOff(); say('麥克風已停止。', 'e'); }; await aTx.replaceTrack(tr); tx({ k: 'mic', on: true }); say('收音中。聲音會在電腦錄影時錄進影片。', 'ok');
+    try { lvCtx = new (window.AudioContext || window.webkitAudioContext)(); const an = lvCtx.createAnalyser(), d = new Uint8Array(1024); an.fftSize = 1024; lvCtx.createMediaStreamSource(s).connect(an); lvT = setInterval(() => { an.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); $('mLv').style.width = Math.min(100, Math.sqrt(m / 128) * 100) + '%'; }, 100); } catch {}
+  } catch (e) { tx({ k: 'mic', on: false }); camErr(e); }
+  micBusy = false; micUi();
+}
 function stopCam() {
   const had = !!cam; if (cam) { cam.onended = null; cam.stop(); } cam = null; if (had) vTx?.replaceTrack(null).catch(() => {});
-  setMic(null); $('pv').srcObject = null; $('pv').hidden = true; $('bCam').hidden = false; $('camOn').hidden = true;
+  if (micFrom === 'cam') micOff(); $('pv').srcObject = null; $('pv').hidden = true; $('bCam').hidden = false; $('camOn').hidden = true;
 }
 $('bCam').onclick = startCam;
 $('bFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
 $('bCamX').onclick = () => { stopCam(); tx({ k: 'clear' }); say('已停止相機。'); };
-$('bMic').onclick = async () => {
-  if (mic) return setMic(null);
-  $('bMic').disabled = true;
-  try { const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); const tr = s.getAudioTracks()[0]; if (cam && live) setMic(tr); else tr.stop(); } catch (e) { camErr(e); }
-  $('bMic').disabled = false;
-};
+$('bMic').onclick = () => micStart('cam'); $('bMp').onclick = () => micStart('mp');
 
 /* ── 傳檔：照片、影片共用 ── */
 function lock(on) { for (const id of ['bPic', 'bPrev', 'bNext', 'bVid', 'bCam']) $(id).disabled = on; if (!on) nav(); }
@@ -241,6 +263,7 @@ $('seek').onchange = () => { seeking = false; tx({ k: 'seek', s: $('seek').value
 /* ── 網址 ── */
 $('fUrl').onsubmit = (e) => { e.preventDefault(); const u = SC.cleanUrl($('iUrl').value); if (!u) return say('請輸入正確的網址，例如 https://www.example.com', 'e'); $('iUrl').value = u; tx({ k: 'url', u }); say('已傳送，等待電腦端開啟。'); };
 $('bEnd').onclick = () => stop('end');
+window.addEventListener('pagehide', () => { if (live) stop('end'); });          /* 關閉網頁時立刻結束，電腦不必等到逾時 */
 /* 開著舊分頁再次掃碼時，網址只變更 # 後面的內容，要重新載入才會連線 */
 window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
 $('ver').textContent = '版本 ' + VERSION; SC.fontSeg($('fs'));

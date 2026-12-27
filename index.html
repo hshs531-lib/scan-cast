@@ -1,9 +1,16 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v4
+  版本：20261227_v5
   
   ── 近 5 版更新概要 ──
+  20261227_v5（2026-12-27）
+    ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
+    ・可播放測試音，並測試能否錄到電腦聲音
+    ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
+    ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
+    ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
+    ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
   20261227_v4（2026-12-27）
     ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
     ・刪除錄影後改顯示已刪除，不再停留在錄影完成
@@ -36,23 +43,23 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; connect-src wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
 <title>掃碼投影</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="ui.css?v=20261227_v4">
-<link rel="stylesheet" href="phone.css?v=20261227_v4">
+<link rel="stylesheet" href="ui.css?v=20261227_v5">
+<link rel="stylesheet" href="phone.css?v=20261227_v5">
 </head>
 <body>
 <header><h1>掃碼投影</h1><div id="fs" class="seg" role="group" aria-label="字級"></div></header>
 <main>
   <section id="pInfo" class="card center"><div id="spin" class="spin"></div><h2 id="iT">連線中</h2><p id="iM"></p><p id="iC" class="code" hidden></p></section>
   <section id="pLive" hidden>
-    <div class="stat"><span class="acts"><span class="pill">已連線</span><span id="recOn" class="pill rec" role="status" hidden>電腦正在錄影</span></span><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
+    <div class="stat"><span class="acts"><span class="pill">已連線</span><span id="micOn" class="pill mic" role="status" hidden>麥克風收音中</span><span id="recOn" class="pill rec" role="status" hidden>電腦正在錄影</span></span><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
     <div id="tabs" class="seg wide" role="group" aria-label="投影內容">
-      <button class="segb on" type="button" data-p="cam">相機</button><button class="segb" type="button" data-p="pic">照片</button><button class="segb" type="button" data-p="vid">影片</button><button class="segb" type="button" data-p="web">網址</button>
+      <button class="segb on" type="button" data-p="cam">相機</button><button class="segb" type="button" data-p="pic">照片</button><button class="segb" type="button" data-p="vid">影片</button><button class="segb" type="button" data-p="web">網址</button><button class="segb" type="button" data-p="mp">麥克風</button>
     </div>
     <div id="cam" class="card">
       <video id="pv" autoplay playsinline muted hidden></video>
       <button id="bCam" class="btn big" type="button">開始投影相機</button>
       <div id="camOn" class="acts" hidden><button id="bFlip" class="btn ghost" type="button">切換鏡頭</button><button id="bMic" class="btn ghost" type="button" aria-pressed="false">開啟麥克風</button><button id="bCamX" class="btn danger" type="button">停止相機</button></div>
-      <p class="note">離電腦太近時開麥克風可能會有回音。</p>
+      <p class="note">麥克風的聲音會錄進電腦的影片，預設不從喇叭播出。</p>
     </div>
     <div id="pic" class="card" hidden>
       <button id="bPic" class="btn big" type="button">選擇照片（可多選）</button><input id="fPic" type="file" accept="image/*" multiple hidden>
@@ -68,13 +75,17 @@
       <form id="fUrl" novalidate><label class="f">要在電腦開啟的網址<input id="iUrl" type="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://"></label><button class="btn big" type="submit">傳送網址</button></form>
       <p class="note">電腦端按「開啟」後才會打開。</p>
     </div>
+    <div id="mp" class="card" hidden>
+      <button id="bMp" class="btn big" type="button">開始收音</button><div class="bar"><i id="mLv"></i></div>
+      <p class="note">把手機當麥克風，不用開相機。聲音會錄進電腦的影片，預設不從喇叭播出。同一時間只會使用一個麥克風，電腦正在收音時會先詢問。</p>
+    </div>
     <div id="xfer" class="card" hidden><p id="xT"></p><div class="bar"><i id="xB"></i></div><button id="bCancel" class="btn danger" type="button">取消傳送</button></div>
     <p id="msg" class="msg" role="status"></p>
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　內容直接傳到電腦，不存到雲端。投影時請不要關閉或切換這個頁面。</footer>
-<script src="config.js?v=20261227_v4"></script>
-<script src="common.js?v=20261227_v4"></script>
-<script src="app.js?v=20261227_v4"></script>
+<script src="config.js?v=20261227_v5"></script>
+<script src="common.js?v=20261227_v5"></script>
+<script src="app.js?v=20261227_v5"></script>
 </body>
 </html>
