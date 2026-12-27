@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v8
+ * 版本：20261227_v9
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v9（2026-12-27）
+ *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
+ *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
+ *   ・切換 App、來電或鎖屏時電腦會顯示手機暫時離開，回來後自動檢查連線與相機
+ *   ・USB 裝置鬆脫後 2 分鐘內接回會自動繼續顯示，只有聲音中斷時也會自動恢復
+ *   ・錄影中麥克風、攝影機拔掉再接回會自動恢復；保持螢幕開啟，空間不足 1 GB 先提醒
+ *   ・電腦睡醒或網路恢復時立刻重新連上配對服務
  * 20261227_v8（2026-12-27）
  *   ・手機投影新增 USB 輸入：手機經 HDMI 轉接器與擷取卡，顯示整個畫面與聲音，不用掃碼也不經過 OBS
  *   ・自動配對同一張擷取卡的影像與聲音；選到一般麥克風時先提醒可能有尖叫聲
@@ -25,12 +32,9 @@
  *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
  *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
  *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
- * 20261227_v4（2026-12-27）
- *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
- *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
- *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
  *
  * ── 更早版本（簡要）──
+ * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
@@ -46,6 +50,9 @@ const KEY = 'sc-phone-url', EXT = location.protocol === 'chrome-extension:';
 const DEFAULT = EXT ? 'https://hshs531-lib.github.io/scan-cast/' : new URL('../', location.href).href;
 
 let state = 'init', base = '', sig, tokens = new Map(), cur = null, req = null, askT = 0, pc = null, dc = null, connT = 0, dropT = 0, file = null, blobUrl = '', toastT = 0, wake = null, pendingUrl = '', rejecting = 0;
+/* 中斷後保留畫面等待接回。keeps：目前與上一組一次性憑證，手機確認收到新的才作廢舊的 */
+let keeps = [], canKeep = false, holdEnd = 0, holdWas = '', idleT = 0, lastTick = Date.now();
+const linking = () => state === 'conn' || state === 'back';
 
 function panel(id) { for (const p of PANELS) $(p).hidden = p !== id; $('bSet').hidden = !EXT || id !== 'pWait'; }
 function readBase() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
@@ -78,7 +85,11 @@ function tick() {
   if (state === 'wait') { const left = (cur.exp - Date.now()) / 1000; if (left <= 0) newQr('上一個 QR code 已過期，這是新的。'); else $('left').textContent = SC.clock(Math.ceil(left)); }
   if (state === 'ask') { const left = Math.ceil((askT - Date.now()) / 1000); if (left <= 0) refuse('timeout'); else $('askLeft').textContent = left; }
 }
-setInterval(tick, 500);
+setInterval(() => {
+  const n = Date.now(); if (n - lastTick > 90000 && !document.hidden) sig.kick(true); lastTick = n;          /* 電腦剛睡醒：配對服務的連線多半已失效 */
+  if ((state === 'hold' || state === 'back' || state === 'uhold') && holdEnd) { const left = Math.ceil((holdEnd - n) / 1000); $('hLeft').textContent = SC.clock(left); if (left <= 0 && state !== 'back') endHold('等待時間已過，已結束。'); }
+  tick(); usbTick();
+}, 500);
 
 function showSet() { state = 'set'; $('iUrl').value = base; $('mSet').textContent = ''; $('bSetX').hidden = !base; panel('pSet'); $('iUrl').focus(); }
 
@@ -103,7 +114,7 @@ async function onSignal(m) {
   if (m.type !== 'OFFER' || typeof m.src !== 'string' || typeof sdp !== 'string' || sdp.length > 100000 || typeof q.connectionId !== 'string' || q.connectionId.length > 100) return;
   const o = { src: m.src, sdp, cid: q.connectionId };
   if (!meta || typeof meta !== 'object' || meta.v !== 2 || typeof meta.t !== 'string') return reject(o, 'unknown');
-  const { t, iv, c } = meta, tok = tokens.get(t);
+  const { t, iv, c } = meta, kp = keeps.find((x) => x.id === t); if (kp) return comeBack(o, kp, meta); const tok = tokens.get(t);
   const why = () => !tok ? 'unknown' : tok.used ? 'used' : Date.now() >= tok.exp ? 'expired' : state !== 'wait' ? 'busy' : '';
   if (why()) return reject(o, why());
   let b; try { if (typeof iv !== 'string' || typeof c !== 'string' || c.length > 5000) throw 0; b = await SC.open(tok.key, 'offer|' + t, { iv, c }); } catch { return reject(o, 'unknown'); }
@@ -121,44 +132,72 @@ function refuse(reason) {
 }
 async function allow() {
   if (state !== 'ask') return;
-  state = 'conn'; greeted = false; panel('pConn');
-  const r = req, p = pc = SC.newPc();
+  state = 'conn'; panel('pConn'); link();
+}
+async function link() {
+  greeted = false; const r = req, p = pc = SC.newPc(); dc = null;
   try {
     const live = new MediaStream(); $('live').srcObject = live;
     p.ontrack = (e) => { if (e.track.kind === 'video') live.addTrack(e.track); else REC.phoneStream(new MediaStream([e.track])); };   /* 手機聲音交給錄影模組，預設不從喇叭播出 */
-    p.ondatachannel = (e) => { if (p !== pc || dc) return; dc = e.channel; dc.binaryType = 'arraybuffer'; dc.onmessage = onData; dc.onclose = () => p === pc && finish('對方已結束投影。'); dc.onopen = hello; if (dc.readyState === 'open') hello(); };
+    p.ondatachannel = (e) => { if (p !== pc || dc) return; dc = e.channel; dc.binaryType = 'arraybuffer'; dc.onmessage = onData; dc.onclose = () => p === pc && broken('對方已結束投影。'); dc.onopen = hello; if (dc.readyState === 'open') hello(); };
     p.onconnectionstatechange = () => {
       if (p !== pc) return; const s = p.connectionState; clearTimeout(dropT);
-      if (s === 'failed') finish(state === 'conn' ? failText : '連線中斷，請重新掃碼。', 'e');
-      else if (s === 'disconnected') { toast('連線不穩定，正在等待恢復…'); dropT = setTimeout(() => p === pc && finish('連線中斷，請重新掃碼。', 'e'), 10000); }
+      if (s === 'failed') broken(state === 'conn' ? failText : '連線中斷，請重新掃碼。', 'e');
+      else if (s === 'disconnected') { toast('連線不穩定，正在等待恢復…'); dropT = setTimeout(() => p === pc && broken('連線中斷，請重新掃碼。', 'e'), 10000); }
+      else if (s === 'connected' && state === 'live') toast('');
     };
-    connT = setTimeout(() => p === pc && state === 'conn' && finish(failText, 'e'), SC_CONFIG.CONNECT_SECONDS * 1000);
+    connT = setTimeout(() => p === pc && linking() && broken(failText, 'e'), SC_CONFIG.CONNECT_SECONDS * 1000);
     await answer(p, r);
-  } catch (e) { console.warn('allow', e.name); if (p === pc) finish(e.message === 'offline' ? '配對服務離線，請稍後再試。' : '無法建立連線，請重新掃碼。', 'e'); }
+  } catch (e) { console.warn('allow', e.name); if (p === pc) broken(e.message === 'offline' ? '配對服務離線，請稍後再試。' : '無法建立連線，請重新掃碼。', 'e'); }
 }
 const failText = '無法直接連線。這個 Wi-Fi 可能禁止裝置互連，請讓電腦改連手機熱點後再試。';
 /* 接通後先向手機證明自己有 QR code 的金鑰，再由手機加上影音軌 */
 let greeted = false;
 async function hello() {
-  if (greeted || state !== 'conn') return; greeted = true;
+  if (greeted || !linking()) return; greeted = true;
   const p = pc, box = await SC.seal(req.tok.key, 'answer|' + req.tok.id, { fp: SC.finger(p.localDescription.sdp) });
   if (p === pc) tx({ k: 'hello', ...box });
 }
 async function addMedia(sdp) {
   const p = pc;
   try { await p.setRemoteDescription({ type: 'offer', sdp }); await p.setLocalDescription(await p.createAnswer()); if (p !== pc) return; tx({ k: 'sdp', sdp: p.localDescription.sdp }); goLive(); }
-  catch (e) { console.warn('media', e.name); if (p === pc) finish('無法建立連線，請重新掃碼。', 'e'); }
+  catch (e) { console.warn('media', e.name); if (p === pc) broken('無法建立連線，請重新掃碼。', 'e'); }
 }
 function goLive() {
-  if (state !== 'conn') return;
-  clearTimeout(connT); state = 'live'; $('who').textContent = req.dev; show('idle'); panel('stage');
-  tx({ k: 'ready' }); tx({ k: 'rec', on: REC.on });
+  if (!linking()) return; const again = state === 'back';
+  clearTimeout(connT); state = 'live'; $('who').textContent = req.dev;
+  if (!again) { show('idle'); panel('stage'); }
+  else {                                                             /* 接回：照片與影片照常顯示；相機等手機重新開啟 */
+    $('hold').hidden = true; holdEnd = 0; toast('手機已接回。'); if (holdWas !== 'live') { show(holdWas); report(true); }
+    else { clearTimeout(idleT); idleT = setTimeout(() => { if (state === 'live' && !$('still').hidden) { show('idle'); toast('手機已接回，請在手機按「開始投影相機」。'); } }, 15000); }
+  }
+  tx({ k: 'ready' }); issue(); tx({ k: 'rec', on: REC.on });
   navigator.wakeLock?.request('screen').then((w) => { if (state === 'live') wake = w; else w.release(); }).catch(() => {});
 }
+/* 每次接通都換新憑證，經點對點加密通道交給手機，不經配對服務 */
+function issue() { const k = { id: SC.rand(8), key: SC.rand(16) }; keeps = [k, ...keeps].slice(0, 2); canKeep = false; tx({ k: 'keep', p: sig.id, t: k.id, key: k.key }); }
+/* 中斷：手機有憑證就保留畫面等它回來，否則照舊結束 */
+function broken(msg, cls) { if (state === 'back' || (state === 'live' && (canKeep || keeps.length > 1))) hold(); else finish(msg, cls); }
+function hold() {
+  if (state === 'live') { holdWas = ['live', 'photo', 'clip'].find((id) => !$(id).hidden) || 'idle'; if (holdWas === 'live') still(); holdEnd = Date.now() + SC_CONFIG.KEEP_SECONDS * 1000; }
+  clearTimeout(connT); clearTimeout(dropT); clearTimeout(idleT); const p = pc; pc = null; dc = null; file = null; p && p.close();
+  state = 'hold'; $('xfer').hidden = true; hideUrl(); toast(''); $('live').srcObject = null; REC.phoneStream(null); holdUi('手機連線中斷，等待手機回來', '請在手機回到原本的分頁，會自動接回，不用重新掃碼。');
+}
+function holdUi(t, m) { $('hT').textContent = t; $('hM').textContent = m; $('hLeft').textContent = SC.clock(Math.ceil((holdEnd - Date.now()) / 1000)); $('hold').hidden = false; }
+/* 保留最後一格畫面 */
+function still() { const v = $('live'), c = $('still'); if (!v.videoWidth) return show('idle'); c.width = v.videoWidth; c.height = v.videoHeight; try { c.getContext('2d').drawImage(v, 0, 0); } catch {} show('still'); }
+function endHold(msg) { if (state === 'uhold') return endUsb(msg); finish(msg); }
+async function comeBack(o, kp, meta) {
+  if (!['live', 'hold', 'back'].includes(state)) return reject(o, 'busy');
+  let b; try { if (typeof meta.iv !== 'string' || typeof meta.c !== 'string' || meta.c.length > 5000) throw 0; b = await SC.open(kp.key, 'offer|' + kp.id, { iv: meta.iv, c: meta.c }); } catch { return reject(o, 'unknown'); }
+  if (!keeps.includes(kp) || !b.fp || b.fp !== SC.finger(o.sdp)) return reject(o, 'unknown');
+  if (state === 'live' || state === 'back') hold(); if (state !== 'hold') return;          /* 手機先重新整理、電腦還沒發現中斷 */
+  req = { ...o, tok: kp, dev: Object.hasOwn(DEV, b.dev) ? DEV[b.dev] : DEV.other }; state = 'back'; $('hT').textContent = '手機回來了，正在接回…'; link();
+}
 function finish(msg, cls = '') {
-  if (state !== 'live' && state !== 'conn') return;
-  clearTimeout(connT); clearTimeout(dropT);
-  const p = pc; pc = null; dc = null; req = null; file = null; p && p.close();
+  if (!['live', 'conn', 'hold', 'back'].includes(state)) return;
+  clearTimeout(connT); clearTimeout(dropT); clearTimeout(idleT); keeps = []; canKeep = false; holdEnd = 0; $('hold').hidden = true; tx({ k: 'bye' });
+  const p = pc, d = dc; pc = null; dc = null; req = null; file = null; if (d) d.onmessage = null; p && setTimeout(() => p.close(), 300);
   clearMedia(); hideUrl(); $('live').srcObject = null; REC.phoneStream(null); wake?.release().catch(() => {}); wake = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   newQr(msg, cls);
@@ -166,16 +205,16 @@ function finish(msg, cls = '') {
 
 /* ── 接收內容 ── */
 const tx = (o) => { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); };
-function toast(t) { $('mStage').textContent = t; $('mStage').hidden = !t; clearTimeout(toastT); toastT = setTimeout(() => { $('mStage').hidden = true; }, 6000); }
+function toast(t, stay) { $('mStage').textContent = t; $('mStage').hidden = !t; clearTimeout(toastT); if (!stay) toastT = setTimeout(() => { $('mStage').hidden = true; }, 6000); }
 function clearMedia() {
   $('clip').pause(); $('clip').removeAttribute('src'); $('clip').load(); $('photo').removeAttribute('src');
   if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = ''; $('xfer').hidden = true;
 }
-function show(what) { for (const id of ['live', 'photo', 'clip', 'idle']) $(id).hidden = id !== what; }
+function show(what) { if (what !== 'still') clearTimeout(idleT); for (const id of ['live', 'photo', 'clip', 'idle', 'still']) $(id).hidden = id !== what; }
 function hideUrl() { pendingUrl = ''; $('ask2').hidden = true; }
 
 function onData(e) {
-  if (state === 'conn') { let m; try { m = JSON.parse(e.data); } catch { return; } if (m?.k === 'sdp' && typeof m.sdp === 'string' && m.sdp.length < 100000) addMedia(m.sdp); return; }
+  if (linking()) { let m; try { m = JSON.parse(e.data); } catch { return; } if (m?.k === 'sdp' && typeof m.sdp === 'string' && m.sdp.length < 100000) addMedia(m.sdp); return; }
   if (state !== 'live') return;
   if (typeof e.data !== 'string') return onChunk(e.data);
   if (e.data.length > 8192) return;
@@ -187,6 +226,9 @@ function onData(e) {
     case 'clear': file = null; clearMedia(); show('idle'); break;
     case 'file': startFile(m); break;
     case 'end': endFile(m); break;
+    case 'kept': canKeep = true; keeps.length = Math.min(keeps.length, 1); break;
+    case 'bye': finish('對方已結束投影。'); break;
+    case 'away': toast(m.on === true ? '手機暫時離開這個網頁，畫面可能會停住。' : '', m.on === true); break;
     case 'cancel': file = null; $('xfer').hidden = true; toast('對方已取消傳送。'); break;
     case 'play': if (!clip.hidden) clip.play().catch(() => tx({ k: 'err', c: 'play' })); break;
     case 'pause': if (!clip.hidden) clip.pause(); break;
@@ -235,7 +277,7 @@ $('clip').addEventListener('timeupdate', () => report(false));
 /* ── USB 輸入：手機經 HDMI 轉接器與擷取卡接到電腦，畫面與聲音直接由這一頁讀取，不經網路 ── */
 const CAPV = /capture|hdmi|usb video|cam link|elgato|avermedia|live gamer|shadowcast|magewell|擷取/i, CAPA = /capture|hdmi|digital audio|cam link|elgato|avermedia|live gamer|shadowcast|magewell|擷取/i, UKEY = 'sc-usb';
 const USBERR = { NotFoundError: '找不到裝置，請確認擷取卡已接上。', OverconstrainedError: '找不到選擇的裝置，請重新選擇。', NotAllowedError: '沒有使用權限，請按網址列左側的圖示，允許攝影機和麥克風。', NotReadableError: '裝置被其他程式占用（例如 OBS 或視訊會議），請先關閉那個程式。' };
-let usbV = [], usbA = [], usb = null, usbBusy = false, usbPick = {}, usbT = 0;
+let usbTry = 0, usbV = [], usbA = [], usb = null, usbBusy = false, usbPick = {}, usbT = 0;
 try { usbPick = JSON.parse(localStorage.getItem(UKEY) || '{}') || {}; } catch {}
 const uSay = (t, c = '') => { $('uMsg').textContent = t; $('uMsg').className = 'msg ' + c; };
 const keepPick = () => { usbPick = { v: $('uV').value, a: $('uA').value }; try { localStorage.setItem(UKEY, JSON.stringify(usbPick)); } catch {} };
@@ -267,25 +309,42 @@ async function usbStart() {
   if (a && !CAPA.test(a.label) && !(v && CAPV.test(v.label) && a.groupId && a.groupId === v.groupId)) {
     const y = await REC.ask('「' + a.label + '」看起來是一般麥克風。它的聲音會從喇叭播出，可能產生尖叫聲。要播出嗎？', '仍要播出', '只顯示畫面'); if (y === null) return; if (!y) useA = null;
   }
-  if (state !== 'wait') return;
-  usbBusy = true; $('uGo').disabled = true; uSay('正在開啟裝置…'); let vs, as = null, warn = '';
+  if (state === 'wait') { uSay('正在開啟裝置…'); usbOpen(v, useA); }
+}
+/* again：中斷後自動恢復，失敗就等下一次 */
+async function usbOpen(v, useA, again = false) {
+  const from = state; usbBusy = true; $('uGo').disabled = true; let vs, as = null, warn = '';
   const get = (c) => navigator.mediaDevices.getUserMedia(c), stopAll = () => [vs, as].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
   try { vs = await get({ video: { deviceId: { exact: v.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } }); }
-  catch (e) { usbBusy = false; await usbList(); return uSay(USBERR[e.name] || '無法開啟這個裝置，請重新插拔後再試。', 'e'); }
+  catch (e) { usbBusy = false; if (again) return; await usbList(); return uSay(USBERR[e.name] || '無法開啟這個裝置，請重新插拔後再試。', 'e'); }
   /* 這是節目聲音，不是人聲：關掉降噪、回音消除與自動音量，避免音樂失真 */
   if (useA) try { as = await get({ audio: { deviceId: { exact: useA.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } }); } catch (e) { warn = '聲音裝置無法使用，目前只有畫面。'; }
   usbBusy = false; $('uGo').disabled = false;
-  if (state !== 'wait') { stopAll(); return uSay(''); }                 /* 開啟期間有人掃碼連線，讓給掃碼投影 */
-  const u = usb = { vs, as, v, a: as ? useA : null }; keepPick(); state = 'usb'; uSay('');
+  if (state !== from) { stopAll(); return uSay(''); }                 /* 開啟期間有人掃碼連線，讓給掃碼投影 */
+  const u = usb = { vs, as, v, a: as ? useA : null, want: useA }; if (!again) keepPick(); state = 'usb'; uSay(''); $('hold').hidden = true; holdEnd = 0;
   $('live').srcObject = vs; $('live').play().catch(() => {}); if (as) { $('uSnd').srcObject = as; $('uSnd').play().catch(() => toast('聲音沒有播出，請點一下畫面。')); }
-  $('who').textContent = 'USB 輸入'; $('bEnd').textContent = '結束顯示'; show('live'); panel('stage'); REC.usb(u); if (warn) toast(warn);
-  vs.getVideoTracks()[0].onended = () => { if (usb === u) endUsb('USB 輸入已中斷。請接回裝置，再按「開始顯示」。', 'e'); };
-  if (as) as.getAudioTracks()[0].onended = () => { if (usb === u) { u.a = null; REC.usb(u); toast('USB 聲音已中斷，畫面會繼續。'); } };
+  $('who').textContent = 'USB 輸入'; $('bEnd').textContent = '結束顯示'; show('live'); panel('stage'); REC.usb(u); if (warn) toast(warn); else if (again) toast('USB 輸入已恢復。');
+  vs.getVideoTracks()[0].onended = () => { if (usb === u) usbLost(u); };
+  usbEar(u);
   clearTimeout(usbT); usbT = setTimeout(() => { if (usb === u && !$('live').videoWidth) toast('還沒收到畫面，請確認手機已接上 HDMI 轉接器並解鎖。'); }, 5000);
   navigator.wakeLock?.request('screen').then((w) => { if (usb === u) wake = w; else w.release(); }).catch(() => {});
 }
+function usbEar(u) { const t = u.as?.getAudioTracks()[0]; if (t) t.onended = () => { if (usb === u) { u.a = null; REC.usb(u); toast('USB 聲音已中斷，畫面會繼續，接回後自動恢復。'); } }; }
+/* 拔線或鬆脫：保留最後畫面，等裝置接回 */
+function usbLost(u) {
+  if (state !== 'usb') return; state = 'uhold'; clearTimeout(usbT); still(); for (const s of [u.vs, u.as]) s?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  $('live').srcObject = null; $('uSnd').srcObject = null; REC.usb(null); toast(''); holdEnd = Date.now() + SC_CONFIG.KEEP_SECONDS * 1000; usbTry = Date.now() + 1500; holdUi('USB 輸入已中斷，等待接回', '請接回擷取卡或轉接器，會自動繼續顯示。');
+}
+async function usbTick() {
+  if (usbBusy || Date.now() < usbTry) return; const u = usb;
+  if (state === 'uhold') { usbTry = Date.now() + 2000; const l = await navigator.mediaDevices.enumerateDevices().catch(() => []); if (state === 'uhold' && !usbBusy && l.some((d) => d.kind === 'videoinput' && d.deviceId === u.v.deviceId)) usbOpen(u.v, u.want, true); }
+  else if (state === 'usb' && u.want && !u.a) {
+    usbTry = Date.now() + 3000; const l = await navigator.mediaDevices.enumerateDevices().catch(() => []); if (usb !== u || state !== 'usb' || !l.some((d) => d.kind === 'audioinput' && d.deviceId === u.want.deviceId)) return;
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: u.want.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } }); if (usb !== u || state !== 'usb') return s.getTracks().forEach((t) => t.stop()); u.as = s; u.a = u.want; $('uSnd').srcObject = s; $('uSnd').play().catch(() => {}); usbEar(u); REC.usb(u); toast('USB 聲音已恢復。'); } catch {}
+  }
+}
 function endUsb(msg, cls = '') {
-  if (state !== 'usb') return; const u = usb; usb = null; clearTimeout(usbT);
+  if (state !== 'usb' && state !== 'uhold') return; const u = usb; usb = null; clearTimeout(usbT); $('hold').hidden = true; holdEnd = 0; state = 'end';
   for (const s of [u.vs, u.as]) s?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   $('live').srcObject = null; $('uSnd').srcObject = null; $('bEnd').textContent = '結束投影'; REC.usb(null); wake?.release().catch(() => {}); wake = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -306,13 +365,20 @@ $('fSet').onsubmit = (e) => {
 };
 $('bNew').onclick = () => newQr('已換成新的 QR code，舊的不能再用。');
 $('bYes').onclick = allow; $('bNo').onclick = () => refuse('denied');
-$('bEnd').onclick = () => state === 'usb' ? endUsb('已結束顯示。') : finish('已結束投影。');
+$('bEnd').onclick = async () => {
+  if (state === 'usb' || state === 'uhold') return endUsb('已結束顯示。');
+  if (await REC.ask('要結束投影嗎？結束後，手機要重新掃碼才能再投影。', '結束投影', '繼續投影')) finish('已結束投影。');
+};
+$('hEnd').onclick = () => endHold(state === 'uhold' ? '已結束顯示。' : '已結束投影。');
 $('bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen().catch(() => toast('無法切換全螢幕。'));
 document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕'; });
 $('bOpen').onclick = () => { if (pendingUrl) window.open(pendingUrl, '_blank', 'noopener,noreferrer'); hideUrl(); tx({ k: 'opened' }); };
 $('bSkip').onclick = () => { hideUrl(); tx({ k: 'skipped' }); };
-window.addEventListener('beforeunload', (e) => { if (state === 'live' || state === 'usb') e.preventDefault(); });
-window.addEventListener('pagehide', () => { sig.close(); pc && pc.close(); });
+window.addEventListener('beforeunload', (e) => { if (['live', 'usb', 'hold', 'back', 'uhold'].includes(state)) e.preventDefault(); });
+window.addEventListener('pagehide', () => { tx({ k: 'bye' }); sig.close(); pc && pc.close(); });
+window.addEventListener('online', () => sig.kick());
+/* 切到其他分頁時瀏覽器會取消「保持螢幕開啟」，回來時補上 */
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; sig.kick(); if (['live', 'usb', 'hold', 'back', 'uhold'].includes(state) && (!wake || wake.released)) navigator.wakeLock?.request('screen').then((w) => { wake = w; }).catch(() => {}); });
 
 window.addEventListener('sc-mic-off', () => tx({ k: 'micoff' }));
 window.addEventListener('sc-rec', (e) => tx({ k: 'rec', on: e.detail }));

@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v8
+ * 版本：20261227_v9
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v9（2026-12-27）
+ *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
+ *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
+ *   ・切換 App、來電或鎖屏時電腦會顯示手機暫時離開，回來後自動檢查連線與相機
+ *   ・USB 裝置鬆脫後 2 分鐘內接回會自動繼續顯示，只有聲音中斷時也會自動恢復
+ *   ・錄影中麥克風、攝影機拔掉再接回會自動恢復；保持螢幕開啟，空間不足 1 GB 先提醒
+ *   ・電腦睡醒或網路恢復時立刻重新連上配對服務
  * 20261227_v8（2026-12-27）
  *   ・手機投影新增 USB 輸入：手機經 HDMI 轉接器與擷取卡，顯示整個畫面與聲音，不用掃碼也不經過 OBS
  *   ・自動配對同一張擷取卡的影像與聲音；選到一般麥克風時先提醒可能有尖叫聲
@@ -25,12 +32,9 @@
  *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
  *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
  *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
- * 20261227_v4（2026-12-27）
- *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
- *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
- *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
  *
  * ── 更早版本（簡要）──
+ * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
@@ -150,7 +154,9 @@ const REC = (() => {
   /* ── 收音：同一時間只用一個來源（電腦、攝影機或手機的麥克風），避免尖叫聲 ── */
   let mix = null, gRoute = null, mic = null, micSeq = 0, testing = false, testT = 0, levelT = 0, heard = 0, warned = false, pcAn = null, spk = false, mics = [], cams = [], askNow = null, askKind = '', pcHeard = 0, pcWarned = false, pcEver = false;
   const phone = { stream: null, on: false, sel: false };
-  const context = () => { ctx ||= new AudioContext(); ctx.resume().catch(() => {}); return ctx; };
+  /* 換喇叭、藍牙斷線時瀏覽器可能暫停音訊處理，錄影中要立刻恢復 */
+  let spaceLow = '', micLost = '', camLost = '', awake = null;
+  const context = () => { if (!ctx) { ctx = new AudioContext(); ctx.onstatechange = () => { if (active() && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); }; } ctx.resume().catch(() => {}); return ctx; };
   const choice = () => phone.sel ? (phone.on ? 'phone' : 'none') : S.mic === 'none' || !mics.length ? 'none' : S.mic;
   const MICERR = { NotFoundError: '找不到麥克風，請確認已接上。', NotAllowedError: '沒有麥克風權限，請按網址列左側的圖示允許麥克風。', NotReadableError: '麥克風被其他程式占用，請先關閉那個程式。' };
   const analyser = (n) => { const a = ctx.createAnalyser(); a.fftSize = 16384; n.connect(a); return a; };
@@ -172,7 +178,7 @@ const REC = (() => {
       const get = (id) => navigator.mediaDevices.getUserMedia({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: true, noiseSuppression: S.noise, autoGainControl: S.noise } });
       try { s = await get(k === 'auto' ? '' : k); } catch (e) { if (e.name !== 'OverconstrainedError') throw e; k = 'auto'; s = await get(''); }
       if (seq !== micSeq) { s.getTracks().forEach((t) => t.stop()); return false; }          /* 等待時已改選其他來源 */
-      s.getTracks()[0].onended = () => { if (mic?.stream === s) { closeMic(); ui(); say('麥克風已中斷，目前沒有收音。', 'e'); } };
+      s.getTracks()[0].onended = () => { if (mic?.stream === s) { micLost = s.getAudioTracks()[0].label; closeMic(); ui(); say('麥克風已中斷，目前沒有收音。' + (active() ? '接回同一支會自動恢復。' : ''), 'e'); } };
     }
     const c = context(), src = c.createMediaStreamSource(s); gMic = c.createGain(); gMic.gain.value = S.micVol / 100; gRoute = c.createGain();
     src.connect(gMic); gMic.connect(gRoute); if (mix) gRoute.connect(mix);
@@ -212,8 +218,19 @@ const REC = (() => {
     const camMic = real.some(isCam), two = real.length > 1;
     $('rMicN').textContent = none && !phone.sel ? '仍可錄畫面和電腦聲音。接上麥克風會自動出現，也可以改用手機收音。' : camMic && two ? '攝影機也有麥克風，為避免回音，只會使用上面選的這一個。' : '同一時間只使用一個麥克風，避免回音。';
     const c = $('rCamId'); c.replaceChildren(new Option(cams.length ? '預設攝影機' : '這台電腦沒有攝影機', '')); for (const d of cams) if (d.deviceId && d.label) c.append(new Option(d.label, d.deviceId)); c.value = S.camId; if (c.selectedIndex < 0) c.value = '';
-    if (!had && mics.length && ready) say('已偵測到麥克風。', 'ok'); ui();
+    if (!had && mics.length && ready) say('已偵測到麥克風。', 'ok'); ui(); recall();
   }
+  /* 錄影中被拔掉的麥克風、攝影機，接回同一支就自動恢復 */
+  async function recall() {
+    if (state !== 'rec' && state !== 'pause') { micLost = camLost = ''; return; }
+    const a = micLost, v = camLost;
+    if (a && (mic || S.mic === 'none' || phone.sel)) micLost = '';
+    else if (a && mics.some((d) => d.label && a.endsWith(d.label))) { micLost = ''; if (await useMic()) say('麥克風已恢復收音。', 'ok'); }
+    if (v && (cam || !S.cam)) camLost = '';
+    else if (v && cams.some((d) => d.label === v)) { camLost = ''; try { await openCam(); if (active() && cam) { cam.tick = tickOut; say('攝影機已恢復。', 'ok'); } else closeCam(); ui(); } catch {} }
+  }
+  /* 錄影時保持螢幕開啟；切換分頁後會被取消，回來時補上 */
+  function stayAwake() { if (active() && !document.hidden && (!awake || awake.released)) navigator.wakeLock?.request('screen').then((w) => { if (active()) awake = w; else w.release(); }).catch(() => {}); else if (!active() && awake) { awake.release().catch(() => {}); awake = null; } }
   async function useMic() { try { return await openMic(); } catch (e) { closeMic(); ui(); say(MICERR[e.name] || '無法使用麥克風，請換一支再試。', 'e'); return false; } }
 
   /* 測試麥克風：最多 60 秒，結束就關閉 */
@@ -276,7 +293,7 @@ const REC = (() => {
     }
     const t = s.getVideoTracks()[0]; if (seq !== camSeq) { t.stop(); return false; }
     const c = cam = { track: t, last: null, tick: null }; $('rCamV').srcObject = s; $('rCamV').play().catch(() => {});
-    t.onended = () => { if (cam === c) { closeCam(); ui(); say('攝影機已中斷，錄影會繼續，但沒有攝影機畫面。', 'e'); } };
+    t.onended = () => { if (cam === c) { camLost = t.label; closeCam(); ui(); say('攝影機已中斷，錄影會繼續，但沒有攝影機畫面。接回同一支會自動恢復。', 'e'); } };
     if (window.MediaStreamTrackProcessor) (async () => { const r = new MediaStreamTrackProcessor({ track: t }).readable.getReader(); for (;;) { const { value, done } = await r.read(); if (done) break; if (cam !== c) { value.close(); r.cancel().catch(() => {}); break; } c.last?.close(); c.last = value; c.tick?.(); } })().catch(() => {});
     await devices(); return true;
   }
@@ -337,6 +354,8 @@ const REC = (() => {
     const audioOnly = S.src === 'audio';
     if (audioOnly && choice() === 'none' && !S.pc) return say('只錄聲音時，請至少選擇麥克風或勾選電腦聲音。', 'e');
     clearTimeout(testT); testing = false; set('pick'); say(''); let warn = '';
+    /* 請瀏覽器不要自動清掉暫存；空間太少時先提醒 */
+    navigator.storage.persist?.().catch(() => {}); navigator.storage.estimate?.().then((e) => { if (e.quota - e.usage < 1 << 30) spaceLow = '可用空間不到 1 GB，長時間錄影可能會提早停止。'; else spaceLow = ''; }).catch(() => {});
     try {
       context(); dest = ctx.createMediaStreamDestination(); mix = ctx.createDynamicsCompressor(); mix.threshold.value = -6; mix.knee.value = 0; mix.ratio.value = 20; mix.attack.value = 0.003; mix.release.value = 0.15; mix.connect(dest);   /* 限制突然的大音量 */
       if (gRoute) gRoute.connect(mix);
@@ -366,7 +385,7 @@ const REC = (() => {
       stream = new MediaStream([...(audioOnly ? [] : [fixed(disp.getVideoTracks()[0])]), ...dest.stream.getAudioTracks()]);
       acc = 0; restarts = 0; pcHeard = Date.now(); pcWarned = pcEver = false; await begin(audioOnly);
       if (!audioOnly) { $('rPrev').srcObject = new MediaStream(stream.getVideoTracks()); $('rPrev').play().catch(() => {}); }
-      say(warn, warn ? 'e' : '');
+      warn += spaceLow; say(warn, warn ? 'e' : '');
     } catch (e) { console.warn('rec', e.name, e.message); teardown(); say('無法開始錄影，請再試一次。', 'e'); }
   }
   async function begin(audioOnly) {
@@ -420,6 +439,7 @@ const REC = (() => {
   function set(s) {
     const was = state; state = s; ui(); const on = (x) => x === 'rec' || x === 'pause';
     if (on(was) !== on(s)) { document.body.classList.toggle('recording', on(s)); window.dispatchEvent(new CustomEvent('sc-rec', { detail: on(s) })); }
+    stayAwake();
   }
   function ui() {
     const on = state === 'rec' || state === 'pause', busy = active();
@@ -464,6 +484,7 @@ const REC = (() => {
       if (e.key === 'F2') { if (state === 'idle') { openPanel(true); start(); } else stop(); } else if (e.key === 'F3') pause(); else shot();
     });
     document.addEventListener('fullscreenchange', () => { if (S.src === 'tab' && active()) crop(); });
+    document.addEventListener('visibilitychange', stayAwake);
     let mv = 0; $('stage').addEventListener('mousemove', () => { $('stage').classList.add('mv'); clearTimeout(mv); mv = setTimeout(() => $('stage').classList.remove('mv'), 2000); });
     window.addEventListener('beforeunload', (e) => { if (active() || unsaved) e.preventDefault(); });
     setInterval(() => { if (state === 'rec') ui(); }, 500); devices().then(() => { ready = true; }); ui(); recover().then(() => setTimeout(recover, 3000));   /* 剛重新整理時前一頁可能還沒完全關閉，稍後再找一次 */
