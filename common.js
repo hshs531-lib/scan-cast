@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v1
+ * 版本：20261227_v2
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v2（2026-12-27）
+ *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
+ *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
+ *   ・拒絕連線時短暫接通，只傳送拒絕原因
+ *   ・新舊版本混用時提示更新擴充功能
  * 20261227_v1（2026-12-27）
  *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
  *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
@@ -10,7 +15,7 @@
  *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
  */
 /* 共用：加解密、配對服務連線、ICE。extension 與 phone-web 兩份必須完全相同 */
-const VERSION = '20261227_v1';
+const VERSION = '20261227_v2';
 const SC = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -19,7 +24,7 @@ const SC = (() => {
   const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
   const randId = () => 'sc' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') + 'z';
 
-  /* 配對資料用 QR code 裡的一次性金鑰加密，配對服務看不到內容，也無法冒充任一端 */
+  /* 驗證資料用 QR code 裡的一次性金鑰加密，並綁定連線指紋，配對服務無法冒充任一端 */
   const imp = (k) => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
   async function seal(key, aad, obj) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -31,7 +36,11 @@ const SC = (() => {
     return JSON.parse(dec.decode(p));
   }
 
-  /* 配對服務（PeerServer 協定）。只轉送配對訊息，不傳影音 */
+  /* 從 SDP 取出 DTLS 指紋，用來確認連到的就是對方 */
+  const finger = (sdp) => [...String(sdp).matchAll(/^a=fingerprint:(\S+ \S+)\s*$/gm)].map((m) => m[1].toLowerCase()).filter((x, i, a) => a.indexOf(x) === i).sort().join('|');
+
+  /* 配對服務（PeerServer 協定）。只轉送配對訊息，不傳影音。
+     公用服務只接受 PeerJS 標準格式：payload 必須含真正的 SDP，自訂資料只能放 metadata */
   class Signal {
     constructor(id) { this.id = id; this.token = rand(9); this.onmessage = () => {}; this.onstate = () => {}; this.closed = false; this.retry = 0; }
     connect() {
@@ -62,6 +71,9 @@ const SC = (() => {
     close() { this.closed = true; clearInterval(this.hb); if (this.ws) this.ws.close(); }
   }
 
+  const offerOf = (pc, id, metadata) => ({ sdp: { type: 'offer', sdp: pc.localDescription.sdp }, type: 'data', connectionId: id, metadata, label: id, reliable: true, serialization: 'raw' });
+  const answerOf = (pc, id) => ({ sdp: { type: 'answer', sdp: pc.localDescription.sdp }, type: 'data', connectionId: id });
+
   const waitIce = (pc, ms = 3000) => new Promise((r) => {
     if (pc.iceGatheringState === 'complete') return r();
     const t = setTimeout(r, ms);
@@ -90,5 +102,5 @@ const SC = (() => {
     for (const [v, t] of [['s', '小'], ['m', '標準'], ['l', '大']]) { const b = document.createElement('button'); b.type = 'button'; b.className = 'segb'; b.dataset.v = v; b.textContent = t; b.onclick = () => set(v); el.append(b); }
     set(cur);
   }
-  return { rand, randId, seal, open, Signal, waitIce, newPc, cleanUrl, size, clock, fontSeg };
+  return { rand, randId, seal, open, finger, offerOf, answerOf, Signal, waitIce, newPc, cleanUrl, size, clock, fontSeg };
 })();

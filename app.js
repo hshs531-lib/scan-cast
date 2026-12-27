@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v1
+ * 版本：20261227_v2
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v2（2026-12-27）
+ *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
+ *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
+ *   ・拒絕連線時短暫接通，只傳送拒絕原因
+ *   ・新舊版本混用時提示更新擴充功能
  * 20261227_v1（2026-12-27）
  *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
  *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
@@ -14,6 +19,8 @@ const $ = (id) => document.getElementById(id);
 const WHY = {
   expired: ['QR code 已過期', '請掃描電腦上新的 QR code。'],
   used: ['QR code 已經用過', '每個 QR code 只能用一次，請掃描電腦上新的 QR code。'],
+  ver: ['版本不一致', '請把電腦上的「掃碼投影」擴充功能更新到最新版，再重新掃碼。'],
+  fake: ['無法確認電腦身分', '為了安全已停止連線，請重新掃描電腦上的 QR code。'],
   unknown: ['QR code 無效', '請重新掃描電腦上的 QR code。'],
   busy: ['電腦正在使用中', '請等目前的投影結束後再掃描。'],
   denied: ['電腦端拒絕連線', '需要對方按「允許」才能投影，請重新掃碼。'],
@@ -48,15 +55,14 @@ function device() {
 async function start() {
   const h = new URLSearchParams(location.hash.slice(1)), p = h.get('p') || '', t = h.get('t') || '', k = h.get('k') || '';
   history.replaceState(null, '', location.pathname);          /* 金鑰不留在網址列與瀏覽紀錄 */
-  if (h.get('v') !== '1' || !/^sc[0-9a-f]{32}z$/.test(p) || !/^[\w-]{11}$/.test(t) || !/^[\w-]{22}$/.test(k)) return stop('noqr');
+  if (h.get('v') && h.get('v') !== '2') return stop('ver');
+  if (!h.get('v') || !/^sc[0-9a-f]{32}z$/.test(p) || !/^[\w-]{11}$/.test(t) || !/^[\w-]{22}$/.test(k)) return stop('noqr');
   if (!window.RTCPeerConnection || !window.crypto?.subtle) return stop('old');
   info('連線中', '正在通知電腦…', true);
   sig = new SC.Signal(SC.randId());
   pc = SC.newPc();
-  vTx = pc.addTransceiver('video', { direction: 'sendonly' }).sender;
-  aTx = pc.addTransceiver('audio', { direction: 'sendonly' }).sender;
   dc = pc.createDataChannel('sc', { ordered: true }); dc.binaryType = 'arraybuffer';
-  dc.onmessage = onData; dc.onclose = () => stop('end');
+  dc.onmessage = (e) => greet(e, k, t); dc.onclose = () => stop('end');
   pc.onconnectionstatechange = () => {
     const s = pc.connectionState; clearTimeout(dropT);
     if (s === 'failed') stop(live ? 'end' : 'p2p');
@@ -68,24 +74,41 @@ async function start() {
   } catch { return stop('offline'); }
   if (done) return;
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
-  let answered = false;
+  let answered = false; const cid = 'dc_' + SC.rand(9);
   sig.onmessage = async (m) => {
     if (answered || m.src !== p) return;
     if (m.type === 'EXPIRE') return stop('gone');
-    if (m.type !== 'ANSWER' || !m.payload || m.payload.t !== t) return;
-    if (m.payload.reject) return stop(Object.hasOwn(WHY, m.payload.reject) ? m.payload.reject : 'unknown');
+    if (m.type !== 'ANSWER' || m.payload?.connectionId !== cid || typeof m.payload.sdp?.sdp !== 'string') return;
     answered = true;
     try {
-      const b = await SC.open(k, 'answer|' + t, m.payload);
-      info('連線中', '電腦已允許，正在建立直接連線…', true);
+      info('連線中', '電腦已回應，正在建立直接連線…', true);
       connT = setTimeout(() => { if (!live) stop('p2p'); }, SC_CONFIG.CONNECT_SECONDS * 1000);
-      await pc.setRemoteDescription({ type: 'answer', sdp: b.sdp });
+      await pc.setRemoteDescription({ type: 'answer', sdp: m.payload.sdp.sdp });
     } catch { stop('unknown'); }
   };
-  const box = await SC.seal(k, 'offer|' + t, { sdp: pc.localDescription.sdp, dev: device(), code });
-  if (!sig.send('OFFER', p, { t, ...box })) return stop('offline');
+  const box = await SC.seal(k, 'offer|' + t, { fp: SC.finger(pc.localDescription.sdp), dev: device(), code });
+  if (!sig.send('OFFER', p, SC.offerOf(pc, cid, { v: 2, t, ...box }))) return stop('offline');
   info('等待電腦按「允許」', '請確認電腦顯示的數字與下面相同。', true); $('iC').textContent = code; $('iC').hidden = false;
   setTimeout(() => { if (!answered) stop('timeout'); }, (SC_CONFIG.ASK_SECONDS + 10) * 1000);
+}
+/* 接通後先確認電腦有 QR code 的金鑰、指紋也相符，才加上影音軌；確認前不送出任何內容 */
+let trusted = false;
+async function greet(e, k, t) {
+  if (live) return onData(e);
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.k === 'reject') return stop(['expired', 'used', 'unknown', 'busy', 'denied', 'timeout'].includes(m.why) ? m.why : 'unknown');
+  try {
+    if (m.k === 'hello' && !trusted) {
+      const b = await SC.open(k, 'answer|' + t, m);
+      if (!b.fp || b.fp !== SC.finger(pc.remoteDescription.sdp)) throw 0;
+      trusted = true;
+      vTx = pc.addTransceiver('video', { direction: 'sendonly' }).sender;
+      aTx = pc.addTransceiver('audio', { direction: 'sendonly' }).sender;
+      await pc.setLocalDescription(await pc.createOffer());
+      tx({ k: 'sdp', sdp: pc.localDescription.sdp });
+    } else if (m.k === 'sdp' && trusted) await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+    else if (m.k === 'ready' && trusted) ready();
+  } catch { stop('fake'); }
 }
 function ready() {
   if (live || done) return;
@@ -97,7 +120,6 @@ document.addEventListener('visibilitychange', () => { if (live && !document.hidd
 function onData(e) {
   let m; try { m = JSON.parse(e.data); } catch { return; }
   switch (m.k) {
-    case 'ready': ready(); break;
     case 'got': if (job && job.id === m.id) { $('xB').style.width = m.pct + '%'; } break;
     case 'shown': endJob(m.id); say(m.kind === 'video' ? '影片已在電腦播放。' : '照片已投影。', 'ok'); if (m.kind === 'video') $('vidCtl').hidden = false; break;
     case 'time': dur = m.d; if (!seeking) $('seek').value = dur ? m.t / dur * 1000 : 0; $('vT').textContent = SC.clock(m.t) + ' / ' + SC.clock(dur); $('bPlay').textContent = m.p ? '播放' : '暫停'; $('bPlay').dataset.p = m.p ? '1' : ''; break;
