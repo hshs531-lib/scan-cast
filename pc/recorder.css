@@ -1,0 +1,44 @@
+/** 版本紀錄 掃碼投影 
+ * 版本：20261227_v3
+ *
+ * ── 近 5 版更新概要 ──
+ * 20261227_v3（2026-12-27）
+ *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
+ *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
+ *   ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
+ *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
+ *   ・新增截圖與 F2、F3、F6 快速鍵
+ *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
+ * 20261227_v2（2026-12-27）
+ *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
+ *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
+ *   ・拒絕連線時短暫接通，只傳送拒絕原因
+ *   ・新舊版本混用時提示更新擴充功能
+ * 20261227_v1（2026-12-27）
+ *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
+ *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
+ *   ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
+ *   ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
+ *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+ */
+#rPanel{width:90%;max-width:1600px;margin:16px auto 0}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.rhead h2{margin:0}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px 32px;align-items:start}
+.rrow{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 12px;align-items:center;margin-bottom:12px}
+.rlab{font-weight:600}
+.rsrc{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}.rsrc .segb{min-width:0;padding:0 4px}
+.chk{display:inline-flex;gap:8px;align-items:center;min-height:var(--ctl-t);cursor:pointer}.chk input{width:20px;height:20px;accent-color:var(--main);flex:none}
+.checks{display:flex;flex-wrap:wrap;gap:4px 20px}
+.volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:3.4em;text-align:end;font-variant-numeric:tabular-nums}
+select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit}
+.meter{height:6px;margin:4px 0 0}
+.rgo{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.rgo #rGo{flex:1;min-width:13em}
+#rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
+#rList{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
+#rList li{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}#rList b{overflow-wrap:anywhere}
+#rList video,#rList audio{display:block;width:100%;max-height:200px;background:#1E1C1A;border-radius:8px;margin:8px 0}#rList audio{background:none}
+#rOut{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+#hMsg{flex:1;text-align:end;font-weight:600}
+#rTime{background:var(--acc-bg);color:#8A4536;font-variant-numeric:tabular-nums}#rTime.on{background:#A55B4B;color:#fff}
+.recording #stage #tools{opacity:0}.recording #stage.mv #tools,.recording #tools:focus-within{opacity:1}
+@media (max-width:760px){#rPanel{width:calc(100% - 28px)}.rrow{grid-template-columns:1fr}.rsrc{grid-template-columns:repeat(2,1fr)}.rsrc .segb:nth-child(3){border-inline-start:0}.rsrc .segb:nth-child(n+3){border-top:1.5px solid var(--line)}}

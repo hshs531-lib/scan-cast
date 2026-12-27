@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!--
+  版本紀錄 掃碼投影 
+  版本：20261227_v3
+  
+  ── 近 5 版更新概要 ──
+  20261227_v3（2026-12-27）
+    ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
+    ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
+    ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
+    ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
+    ・新增截圖與 F2、F3、F6 快速鍵
+    ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
+  20261227_v2（2026-12-27）
+    ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
+    ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
+    ・拒絕連線時短暫接通，只傳送拒絕原因
+    ・新舊版本混用時提示更新擴充功能
+  20261227_v1（2026-12-27）
+    ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
+    ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
+    ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
+    ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
+    ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>掃碼投影</title>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg?v=20261227_v3">
+<link rel="manifest" href="app.webmanifest?v=20261227_v3">
+<link rel="stylesheet" href="../ui.css?v=20261227_v3">
+<link rel="stylesheet" href="receiver.css?v=20261227_v3">
+<link rel="stylesheet" href="recorder.css?v=20261227_v3">
+</head>
+<body>
+<header id="top">
+  <h1>掃碼投影</h1>
+  <span id="hMsg" role="status" hidden></span>
+  <div class="acts"><span id="rTime" class="pill" role="status" hidden></span><button id="hPause" class="btn ghost" type="button" hidden>暫停</button><button id="hStop" class="btn danger" type="button" hidden>停止</button><span id="sig" class="pill">連線準備中</span><div id="fs" class="seg" role="group" aria-label="字級"></div><button id="bRec" class="btn ghost" type="button" aria-expanded="false" aria-controls="rPanel">錄影</button><button id="bSet" class="btn ghost" type="button">設定</button></div>
+</header>
+<section id="rPanel" class="card" aria-label="螢幕錄影" hidden>
+  <div class="rhead"><h2>螢幕錄影</h2><button id="rClose" class="btn ghost" type="button">收合</button></div>
+  <div class="rgrid">
+    <div>
+      <div class="rrow" data-lock><span class="rlab">錄影範圍</span><div id="rSrc" class="seg rsrc" role="group" aria-label="錄影範圍"><button class="segb" type="button" data-v="tab">投影分頁</button><button class="segb" type="button" data-v="window">視窗</button><button class="segb" type="button" data-v="screen">整個螢幕</button><button class="segb" type="button" data-v="audio">只錄聲音</button></div></div>
+      <div class="rrow"><label class="chk"><input id="rMic" type="checkbox">麥克風</label><div data-lock><select id="rMicId" aria-label="選擇麥克風"><option value="">預設麥克風</option></select></div><span class="note">音量</span><div><div class="volr"><input id="rMicVol" type="range" min="0" max="200" step="5" aria-label="麥克風音量"><span id="rMicVolN"></span></div><div class="bar meter"><i id="rMeter"></i></div></div></div>
+      <div class="rrow"><span data-lock><label class="chk"><input id="rPc" type="checkbox">電腦聲音</label></span><div class="volr"><input id="rPcVol" type="range" min="0" max="200" step="5" aria-label="電腦聲音音量"><span id="rPcVolN"></span></div></div>
+      <p class="note">要錄電腦聲音，Chrome 詢問時請勾選「同時分享音訊」。只錄單一視窗時通常沒有聲音。</p>
+    </div>
+    <div>
+      <div class="rrow" data-lock><span class="rlab">每秒格數</span><div><div id="rFps" class="seg" role="group" aria-label="每秒格數"><button class="segb" type="button" data-v="15">15</button><button class="segb" type="button" data-v="30">30</button><button class="segb" type="button" data-v="60">60</button></div></div></div>
+      <div class="rrow" data-lock><span class="rlab">畫質</span><div><div id="rQ" class="seg" role="group" aria-label="畫質"><button class="segb" type="button" data-v="l">低</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="h">高</button></div></div></div>
+      <div class="rrow" data-lock><span class="rlab">解析度上限</span><div><div id="rRes" class="seg" role="group" aria-label="解析度上限"><button class="segb" type="button" data-v="720">720p</button><button class="segb" type="button" data-v="1080">1080p</button><button class="segb" type="button" data-v="0">原始</button></div></div></div>
+      <div class="checks" data-lock><label class="chk"><input id="rCount" type="checkbox">倒數 3 秒</label><label class="chk"><input id="rCur" type="checkbox">錄滑鼠游標</label><label class="chk"><input id="rNoise" type="checkbox">麥克風降噪</label></div>
+    </div>
+    <div>
+      <div id="rPrevBox" hidden><video id="rPrev" muted playsinline></video></div>
+      <div class="rgo"><button id="rGo" class="btn" type="button">開始錄影</button><button id="rPause" class="btn ghost" type="button" hidden>暫停</button><button id="rShot" class="btn ghost" type="button">截圖</button></div>
+      <p id="rMsg" class="msg" role="status"></p>
+      <p class="note">在這個頁面可用快速鍵：F2 開始或停止，F3 暫停，F6 截圖。影片只存在這台電腦，不會上傳。錄到他人的臉或聲音前，請先告知並取得同意。</p>
+    </div>
+  </div>
+  <div id="rOut" hidden><p class="rlab">還沒儲存的錄影</p><ul id="rList"></ul></div>
+</section>
+<main>
+  <section id="pSet" class="card narrow" hidden>
+    <h2>設定手機網頁網址</h2>
+    <p>填入放置 <b>phone-web</b> 的網址，QR code 會帶手機開啟這一頁。</p>
+    <form id="fSet" novalidate>
+      <label class="f">手機網頁網址<input id="iUrl" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://你的帳號.github.io/scan-cast/"></label>
+      <p class="note">必須是 https 開頭，手機才能使用相機。網址只存在這台電腦的瀏覽器。</p>
+      <div class="acts"><button class="btn" type="submit">儲存並產生 QR code</button><button id="bSetD" class="btn ghost" type="button">恢復預設網址</button><button id="bSetX" class="btn ghost" type="button">取消</button></div>
+      <p id="mSet" class="msg e" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="pWait" class="card wait" hidden>
+    <canvas id="qr" role="img" aria-label="連線用 QR code"></canvas>
+    <div>
+      <h2>用手機或平板的相機掃描</h2>
+      <ol><li>打開 iPad、手機或平板的內建相機，對準 QR code。</li><li>點選跳出的網址。</li><li>回到這台電腦按「允許」。</li></ol>
+      <p>有效時間：<b id="left"></b>，每個 QR code 只能用一次。</p>
+      <div class="acts"><button id="bNew" class="btn ghost" type="button">換一個 QR code</button></div>
+      <p id="mWait" class="msg" role="status"></p>
+    </div>
+  </section>
+
+  <section id="pAsk" class="card narrow center" hidden>
+    <h2>有裝置要投影到這台電腦</h2>
+    <p id="askDev"></p>
+    <p class="code" id="askCode"></p>
+    <p class="note">請確認這組數字和對方畫面上的相同，再按允許。</p>
+    <div class="acts mid"><button id="bYes" class="btn" type="button">允許</button><button id="bNo" class="btn danger" type="button">拒絕</button></div>
+    <p class="note">剩下 <span id="askLeft"></span> 秒，逾時視為拒絕。</p>
+  </section>
+
+  <section id="pConn" class="card narrow center" hidden><div class="spin"></div><p>正在建立直接連線…</p></section>
+
+  <section id="stage" hidden>
+    <video id="live" autoplay playsinline hidden></video>
+    <img id="photo" alt="手機投影的照片" hidden>
+    <video id="clip" controls playsinline hidden></video>
+    <div id="idle" class="idle"><p>已連線，等待對方選擇要投影的內容。</p></div>
+    <div id="xfer" class="over" hidden><p id="xferT"></p><div class="bar"><i id="xferB"></i></div></div>
+    <div id="ask2" class="over" hidden><p><b>對方想開啟網址</b></p><p class="host" id="uHost"></p><p class="note full" id="uFull"></p><div class="acts"><button id="bOpen" class="btn" type="button">開啟</button><button id="bSkip" class="btn ghost" type="button">略過</button></div></div>
+    <p id="mStage" class="toast" role="status" hidden></p>
+    <div id="tools"><span id="who"></span><button id="bFull" class="btn ghost" type="button">全螢幕</button><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
+  </section>
+</main>
+<footer class="note"><span id="ver"></span>　影音由手機直接傳到這台電腦，不經過中繼伺服器，投影內容關閉本頁後不留存。</footer>
+<script src="../config.js?v=20261227_v3"></script>
+<script src="../common.js?v=20261227_v3"></script>
+<script src="recorder.js?v=20261227_v3"></script>
+<script type="module" src="receiver.js?v=20261227_v3"></script>
+</body>
+</html>

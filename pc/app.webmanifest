@@ -1,0 +1,10 @@
+{
+  "name": "掃碼投影",
+  "short_name": "掃碼投影",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F1EC",
+  "theme_color": "#687B64",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
