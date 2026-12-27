@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v6
+ * 版本：20261227_v7
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v7（2026-12-27）
+ *   ・錄影設定改為麥克風、攝影機、電腦聲音、畫質與存放四個等高的框
+ *   ・依視窗寬度排成四欄、兩欄或一欄，不再留下半邊空白
+ *   ・手機投影區與錄影區同寬，分成 QR code、連線步驟、有效時間三格
+ *   ・相關選項歸到所屬模組，操作提示移到開始錄影旁
+ *   ・修正開啟頁面後馬上錄影，暫存可能被誤刪而中斷的問題
  * 20261227_v6（2026-12-27）
  *   ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
@@ -25,25 +31,28 @@
  *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
  *   ・新增截圖與 F2、F3、F6 快速鍵
  *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
- * 20261227_v2（2026-12-27）
- *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
- *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
- *   ・拒絕連線時短暫接通，只傳送拒絕原因
- *   ・新舊版本混用時提示更新擴充功能
  *
  * ── 更早版本（簡要）──
+ * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
 body{min-height:100vh;display:flex;flex-direction:column}
-#top{background:var(--band);color:#fff;padding:14px 5%;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
+#top{background:var(--band);color:#fff;padding:14px max(5%,calc((100% - 1600px)/2));display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
 .pill{font-size:var(--fs-note);padding:3px 12px;border-radius:99px;background:var(--acc-bg);color:var(--acc-ink);font-weight:600;white-space:nowrap}
 .pill.on{background:var(--sup);color:#3F5A3C}
 main{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:90%;max-width:1600px;margin:0 auto;padding:20px 0}
 footer{text-align:center;padding:10px 5% 16px}
 .narrow{width:100%;max-width:560px}.center{text-align:center}.mid{justify-content:center;margin:14px 0}
-.wait{display:grid;grid-template-columns:auto minmax(0,1fr);gap:32px;align-items:center;max-width:980px;padding:28px}
-.wait ol{padding-inline-start:1.4em;margin:0 0 12px}
-#qr{width:min(400px,38vw);height:auto;background:#fff;border-radius:10px;image-rendering:pixelated}
+#pWait{width:100%;container-type:inline-size}main:has(>#pWait:not([hidden])){justify-content:flex-start;padding:16px 0}
+.wait{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.wqr{align-items:center;justify-content:center;background:#fff}
+@container (min-width:43em){.wait{grid-template-columns:auto minmax(0,1fr)}.wtime{grid-column:1/-1}}
+@container (min-width:43em) and (max-width:61.99em){#pWait .wtime{flex-flow:row wrap;align-items:center;gap:8px 20px}#pWait .wtime .mh{border:0;padding:0}#pWait #left{margin:0;font-size:calc(30px*var(--k))}#pWait .wtime .btn{margin:0 0 0 auto}}
+@container (min-width:62em){.wait{grid-template-columns:auto minmax(0,1.7fr) minmax(0,1fr)}.wtime{grid-column:auto}}
+.wstep ol{list-style:none;counter-reset:s;margin:0;padding:0;flex:1;display:grid;grid-auto-rows:1fr;gap:8px}
+.wstep li{counter-increment:s;display:flex;align-items:center;gap:14px;padding:8px 14px;border-radius:10px;background:var(--bg);font-size:calc(var(--fs-body)*1.15)}
+.wstep li::before{content:counter(s);flex:none;display:grid;place-items:center;width:2em;height:2em;border-radius:50%;background:var(--main);color:#fff;font-weight:700}
+.wtime{text-align:center}.wtime .mh{text-align:start}#left{margin:auto 0 0;font-size:calc(44px*var(--k));line-height:1.1;font-variant-numeric:tabular-nums;color:var(--acc-ink)}.wtime .msg{min-height:0}.wtime .btn{margin-top:auto}
+#qr{width:min(340px,38vw);height:auto;background:#fff;border-radius:10px;image-rendering:pixelated}
 #stage{position:relative;width:100%;height:calc(100vh - 175px);min-height:320px;background:#1E1C1A;border-radius:14px;overflow:hidden}
 #stage:fullscreen{border-radius:0;height:100vh}
 #stage>video,#stage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
@@ -55,4 +64,4 @@ footer{text-align:center;padding:10px 5% 16px}
 #stage:hover #tools,#tools:focus-within{opacity:1}
 #who{background:rgba(30,28,26,.7);color:#fff;padding:4px 12px;border-radius:99px;font-size:var(--fs-note)}
 @media (hover:none){#tools{opacity:1}}
-@media (max-width:760px){.wait{grid-template-columns:1fr;justify-items:center}#qr{width:min(320px,72vw)}main{width:100%;padding:14px}}
+@media (max-width:760px){#qr{width:min(320px,72vw)}main,main:has(>#pWait:not([hidden])){width:100%;padding:14px}}

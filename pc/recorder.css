@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v6
+ * 版本：20261227_v7
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v7（2026-12-27）
+ *   ・錄影設定改為麥克風、攝影機、電腦聲音、畫質與存放四個等高的框
+ *   ・依視窗寬度排成四欄、兩欄或一欄，不再留下半邊空白
+ *   ・手機投影區與錄影區同寬，分成 QR code、連線步驟、有效時間三格
+ *   ・相關選項歸到所屬模組，操作提示移到開始錄影旁
+ *   ・修正開啟頁面後馬上錄影，暫存可能被誤刪而中斷的問題
  * 20261227_v6（2026-12-27）
  *   ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
@@ -25,41 +31,43 @@
  *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
  *   ・新增截圖與 F2、F3、F6 快速鍵
  *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
- * 20261227_v2（2026-12-27）
- *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
- *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
- *   ・拒絕連線時短暫接通，只傳送拒絕原因
- *   ・新舊版本混用時提示更新擴充功能
  *
  * ── 更早版本（簡要）──
+ * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
-#rPanel{width:90%;max-width:1600px;margin:16px auto 0}
+/* 版面：每個功能一個框。外框 .card 是系統，內框 .mod 是模組；依面板寬度排成四欄、兩欄或一欄，不會有落單的框 */
+#rPanel{width:90%;max-width:1600px;margin:16px auto 0;container-type:inline-size}
+#rPanel,#pWait{border:1.5px solid #B8AE9E}
+.mod{border:1.5px solid #D3CABC;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}.mod p{margin:0}.mod p:empty{display:none}
+.mh{border-bottom:1.5px solid #D3CABC;padding-bottom:8px;font-weight:600}.mh .rlab{display:flex;align-items:center;min-height:var(--ctl-t);margin:0;font-size:inherit}.rgrid>.mod{justify-content:space-between}
 .rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.rhead h2{margin:0}
-.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:18px 32px;align-items:start}
-.rrow{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 12px;align-items:center;margin-bottom:12px}
+.rgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0}
+@container (min-width:43em){.rgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:84em){.rgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.rrow{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:6px 10px;align-items:center}
+.mod .seg{display:grid;flex:1 1 auto}.mod .segb{min-width:0;padding:0 6px;white-space:nowrap}.mod .acts>.btn{flex:1 1 auto;padding:0 12px}
 .rlab{font-weight:600}
-.rsrc{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}.rsrc .segb{min-width:0;padding:0 4px}
 .chk{display:inline-flex;gap:8px;align-items:center;min-height:var(--ctl-t);cursor:pointer}.chk input{width:20px;height:20px;accent-color:var(--main);flex:none}
 .checks{display:flex;flex-wrap:wrap;gap:4px 20px}
-.volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:3.4em;text-align:end;font-variant-numeric:tabular-nums}
+.volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:4.4em;text-align:end;font-variant-numeric:tabular-nums}
 select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit}
-.rdir{margin-top:12px;align-items:start}.rdir p{margin:0 0 6px;overflow-wrap:anywhere}
-.meter{flex:1;height:10px;margin:4px 0}.meter i{transition:width .08s linear}
-.rtop{max-width:760px}.rsrc .segb{white-space:nowrap}
-.rrow.top{align-items:start}.rrow.top>.rlab{line-height:var(--ctl)}.rrow .note{margin:4px 0}.rrow .acts{margin:8px 0}
-.volr .mst{width:5em;font-size:var(--fs-note);font-weight:600}.mst.ok{color:var(--main)}.mst.e{color:var(--err)}
-#rCamV{display:block;width:180px;height:180px;object-fit:cover;background:#1E1C1A;border-radius:10px}#rCamV.cir{border-radius:50%}#rCamV.mir{transform:scaleX(-1)}
-.rend{border-top:1px solid var(--line);margin-top:8px;padding-top:14px}.rend #rGo{max-width:32em}
-.hint{margin:10px 0 0;padding:8px 12px;border-radius:10px;background:var(--acc-bg);color:var(--acc-ink);font-weight:600}
+#rDir{overflow-wrap:anywhere}
+.meter{flex:1;height:10px;margin:0}.meter i{transition:width .08s linear}
+.rtop{flex-flow:row wrap;align-items:center;gap:8px 20px}.rtop .seg{flex:1 1 24em}
+.volr .mst{width:4.9em;font-size:var(--fs-note);font-weight:600}.mst.ok{color:var(--main)}.mst.e{color:var(--err)}
+#rCamBox{display:grid;place-items:center}#rCamV{display:block;width:180px;height:180px;object-fit:cover;background:#1E1C1A;border-radius:10px}#rCamV.cir{border-radius:50%}#rCamV.mir{transform:scaleX(-1)}
+.rend .msg{min-height:0}
+@container (min-width:43em){.rend:has(>#rPrevBox:not([hidden])){display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:16px}#rPrevBox{grid-row:span 3}#rPrevBox #rPrev{width:auto;max-width:300px;max-height:170px;margin:0}}
+.hint{flex:3 1 22em;display:flex;align-items:center;padding:6px 12px;border-radius:10px;background:var(--acc-bg);color:var(--acc-ink);font-weight:600}
 #rAsk{max-width:min(480px,92vw);color:var(--ink)}#rAsk::backdrop{background:rgba(62,58,54,.45)}
-.rgo{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.rgo #rGo{flex:1;min-width:13em}
+.rgo{display:flex;flex-wrap:wrap;gap:10px}.rgo #rGo{flex:1;min-width:13em}
 #rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
 #rList{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
 #rList li{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}#rList b{overflow-wrap:anywhere}
 #rList video,#rList audio{display:block;width:100%;max-height:200px;background:#1E1C1A;border-radius:8px;margin:8px 0}#rList audio{background:none}
-#rOut{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+#rOut{margin-top:12px}
 #hMsg{flex:1;text-align:end;font-weight:600}
 #rTime{background:var(--acc-bg);color:#8A4536;font-variant-numeric:tabular-nums}#rTime.on{background:#A55B4B;color:#fff}
 .recording #stage #tools{opacity:0}.recording #stage.mv #tools,.recording #tools:focus-within{opacity:1}
-@media (max-width:760px){#rPanel{width:calc(100% - 28px)}.rrow{grid-template-columns:1fr}.rsrc{grid-template-columns:repeat(2,1fr)}.rsrc .segb:nth-child(3){border-inline-start:0}.rsrc .segb:nth-child(n+3){border-top:1.5px solid var(--line)}}
+@media (max-width:760px){#rPanel{width:calc(100% - 28px)}}

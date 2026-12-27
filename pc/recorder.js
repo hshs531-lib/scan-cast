@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v6
+ * 版本：20261227_v7
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v7（2026-12-27）
+ *   ・錄影設定改為麥克風、攝影機、電腦聲音、畫質與存放四個等高的框
+ *   ・依視窗寬度排成四欄、兩欄或一欄，不再留下半邊空白
+ *   ・手機投影區與錄影區同寬，分成 QR code、連線步驟、有效時間三格
+ *   ・相關選項歸到所屬模組，操作提示移到開始錄影旁
+ *   ・修正開啟頁面後馬上錄影，暫存可能被誤刪而中斷的問題
  * 20261227_v6（2026-12-27）
  *   ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
@@ -25,13 +31,9 @@
  *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
  *   ・新增截圖與 F2、F3、F6 快速鍵
  *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
- * 20261227_v2（2026-12-27）
- *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
- *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
- *   ・拒絕連線時短暫接通，只傳送拒絕原因
- *   ・新舊版本混用時提示更新擴充功能
  *
  * ── 更早版本（簡要）──
+ * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
 /* 螢幕錄影：範圍、聲音、暫停、截圖、暫存與儲存。影片只存在這台電腦，不上傳 */
@@ -64,10 +66,11 @@ const REC = (() => {
   const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('rec', { create: true });
   const put = async (dir, name, data) => { const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); try { await w.write(data); } finally { await w.close(); } };
   async function newFile(mime) {
-    const id = stamp() + '_' + SC.rand(3), dir = await (await root()).getDirectoryHandle(id, { create: true });
-    const f = { id, dir, mime: mime.split(';')[0], n: 0, size: 0, q: Promise.resolve(), bad: null };
+    /* 先標記使用中再建立資料夾，否則「找回錄影」可能把剛開始的錄影當成殘留資料刪掉 */
+    const id = stamp() + '_' + SC.rand(3); let release = null; seen.add(id); await new Promise((ok) => { navigator.locks.request('sc-rec-' + id, () => new Promise((r) => { release = r; ok(); })); });
+    const dir = await (await root()).getDirectoryHandle(id, { create: true });
+    const f = { id, dir, mime: mime.split(';')[0], n: 0, size: 0, q: Promise.resolve(), bad: null, release };
     await put(dir, 'meta.json', JSON.stringify({ mime: f.mime, at: Date.now() }));
-    f.release = null; navigator.locks.request('sc-rec-' + id, () => new Promise((r) => { f.release = r; }));
     return f;
   }
   const add = (f, blob) => { if (!blob.size) return; f.q = f.q.then(async () => { if (f.bad) return; try { await put(f.dir, String(f.n).padStart(6, '0'), blob); f.n++; f.size += blob.size; } catch (e) { f.bad = e; stop('磁碟空間不足，已停止錄影，前面錄到的內容仍保留。', 'e'); } }); };
@@ -133,8 +136,9 @@ const REC = (() => {
   function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   async function recover() {
     try {
-      const held = new Set((await navigator.locks.query()).held.map((l) => l.name)), all = [];
-      for await (const [id, d] of (await root()).entries()) if (d.kind === 'directory' && !seen.has(id) && !held.has('sc-rec-' + id)) all.push([id, d]);
+      const all = [], list = []; for await (const x of (await root()).entries()) list.push(x);
+      const held = new Set((await navigator.locks.query()).held.map((l) => l.name));   /* 先列資料夾再查使用中，順序不能對調 */
+      for (const [id, d] of list) if (d.kind === 'directory' && !seen.has(id) && !held.has('sc-rec-' + id)) all.push([id, d]);
       for (const [id, d] of all) {
         let m; try { m = JSON.parse(await (await (await d.getFileHandle('meta.json')).getFile()).text()); } catch { await drop(id); continue; }
         const f = await assemble(d, m.mime); if (!f.size) { await drop(id); continue; }
