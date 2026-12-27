@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v8
+ * 版本：20261227_v9
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v9（2026-12-27）
+ *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
+ *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
+ *   ・切換 App、來電或鎖屏時電腦會顯示手機暫時離開，回來後自動檢查連線與相機
+ *   ・USB 裝置鬆脫後 2 分鐘內接回會自動繼續顯示，只有聲音中斷時也會自動恢復
+ *   ・錄影中麥克風、攝影機拔掉再接回會自動恢復；保持螢幕開啟，空間不足 1 GB 先提醒
+ *   ・電腦睡醒或網路恢復時立刻重新連上配對服務
  * 20261227_v8（2026-12-27）
  *   ・手機投影新增 USB 輸入：手機經 HDMI 轉接器與擷取卡，顯示整個畫面與聲音，不用掃碼也不經過 OBS
  *   ・自動配對同一張擷取卡的影像與聲音；選到一般麥克風時先提醒可能有尖叫聲
@@ -25,18 +32,15 @@
  *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
  *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
  *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
- * 20261227_v4（2026-12-27）
- *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
- *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
- *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
  *
  * ── 更早版本（簡要）──
+ * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
 /* 共用：加解密、配對服務連線、ICE。extension 與 phone-web 兩份必須完全相同 */
-const VERSION = '20261227_v8';
+const VERSION = '20261227_v9';
 const SC = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -82,14 +86,16 @@ const SC = (() => {
         ws.onclose = () => {
           clearTimeout(to); clearInterval(this.hb); no(new Error('closed'));
           if (this.closed || this.ws !== ws) return;
-          this.onstate(false);
-          setTimeout(() => this.connect().catch(() => {}), Math.min(30000, 1000 * 2 ** this.retry++));
+          this.onstate(false); clearTimeout(this.rt);
+          this.rt = setTimeout(() => this.connect().catch(() => {}), Math.min(30000, 1000 * 2 ** this.retry++));
         };
       });
     }
     raw(o) { if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify(o)); return true; } return false; }
     send(type, dst, payload) { return this.raw({ type, dst, payload }); }
-    close() { this.closed = true; clearInterval(this.hb); if (this.ws) this.ws.close(); }
+    /* 網路恢復或電腦睡醒時立刻重連；force 用在連線看似還在、其實已失效 */
+    kick(force) { if (this.closed || (!force && this.ws && this.ws.readyState < 2)) return; clearTimeout(this.rt); this.retry = 0; const o = this.ws; this.ws = null; clearInterval(this.hb); if (o && o.readyState < 2) o.close(); this.onstate(false); this.connect().catch(() => {}); }
+    close() { this.closed = true; clearInterval(this.hb); clearTimeout(this.rt); if (this.ws) this.ws.close(); }
   }
 
   const offerOf = (pc, id, metadata) => ({ sdp: { type: 'offer', sdp: pc.localDescription.sdp }, type: 'data', connectionId: id, metadata, label: id, reliable: true, serialization: 'raw' });
