@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v7
+ * 版本：20261227_v8
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v8（2026-12-27）
+ *   ・手機投影新增 USB 輸入：手機經 HDMI 轉接器與擷取卡，顯示整個畫面與聲音，不用掃碼也不經過 OBS
+ *   ・自動配對同一張擷取卡的影像與聲音；選到一般麥克風時先提醒可能有尖叫聲
+ *   ・聲音從電腦喇叭播出，錄影時算電腦聲音，只錄一次
+ *   ・裝置被占用、沒有權限或中途拔線時會說明原因，接回後可重新開始
  * 20261227_v7（2026-12-27）
  *   ・錄影設定改為麥克風、攝影機、電腦聲音、畫質與存放四個等高的框
  *   ・依視窗寬度排成四欄、兩欄或一欄，不再留下半邊空白
@@ -24,15 +29,9 @@
  *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
  *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
  *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
- * 20261227_v3（2026-12-27）
- *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
- *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
- *   ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
- *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
- *   ・新增截圖與 F2、F3、F6 快速鍵
- *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
  *
  * ── 更早版本（簡要）──
+ * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
@@ -155,8 +154,12 @@ const REC = (() => {
   const choice = () => phone.sel ? (phone.on ? 'phone' : 'none') : S.mic === 'none' || !mics.length ? 'none' : S.mic;
   const MICERR = { NotFoundError: '找不到麥克風，請確認已接上。', NotAllowedError: '沒有麥克風權限，請按網址列左側的圖示允許麥克風。', NotReadableError: '麥克風被其他程式占用，請先關閉那個程式。' };
   const analyser = (n) => { const a = ctx.createAnalyser(); a.fftSize = 16384; n.connect(a); return a; };
-  /* 手機聲音若已從喇叭播出、又在錄電腦聲音，就不再直接錄一次，避免重複 */
-  const route = () => { if (gRoute) gRoute.gain.value = mic?.kind === 'phone' && spk && gPc ? 0 : 1; };
+  /* 手機或 USB 輸入的聲音若已從喇叭播出、又在錄電腦聲音，就不再直接錄一次，避免重複 */
+  let usbIn = null;                                                    /* 正在顯示的 USB 輸入，由接收頁通知 */
+  const sameDev = (t, d) => { const s = t?.getSettings?.() || {}; return !!d && (s.deviceId === d.deviceId || (s.deviceId === 'default' && !!d.groupId && s.groupId === d.groupId)); };
+  const usbMic = () => mic?.kind === 'pc' && sameDev(mic.stream.getAudioTracks()[0], usbIn?.a);
+  const route = () => { if (gRoute) gRoute.gain.value = gPc && ((mic?.kind === 'phone' && spk) || usbMic()) ? 0 : 1; };
+  function usb(u) { usbIn = u; route(); }
   function closeMic() {
     micSeq++; if (!mic) return; const m = mic; mic = null;
     if (m.kind !== 'phone') m.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
@@ -262,11 +265,15 @@ const REC = (() => {
 
   /* ── 攝影機小視窗 ── */
   let cam = null, camSeq = 0, preview = false;
-  const CAMERR = { NotFoundError: '找不到攝影機', NotAllowedError: '沒有攝影機權限', NotReadableError: '攝影機被其他程式占用' };
+  const CAMERR = { NotFoundError: '找不到攝影機', NotAllowedError: '沒有攝影機權限', NotReadableError: '攝影機被其他程式占用', UsbInUse: '唯一的攝影機正在當作 USB 輸入' };
   function closeCam() { camSeq++; if (cam) { cam.track.onended = null; cam.track.stop(); cam.last?.close(); } cam = null; $('rCamV').srcObject = null; }
   async function openCam() {
     if (cam) return true; const seq = ++camSeq, get = (id) => navigator.mediaDevices.getUserMedia({ video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
     let s; try { s = await get(S.camId); } catch (e) { if (e.name !== 'OverconstrainedError') throw e; s = await get(''); }
+    /* 小視窗不要用到正在顯示的擷取卡，改用另一支攝影機；沒有其他攝影機就不顯示 */
+    if (sameDev(s.getVideoTracks()[0], usbIn?.v)) {
+      const o = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'videoinput' && d.deviceId && d.deviceId !== usbIn?.v.deviceId); s.getTracks().forEach((t) => t.stop()); if (!o) throw { name: 'UsbInUse' }; s = await get(o.deviceId);
+    }
     const t = s.getVideoTracks()[0]; if (seq !== camSeq) { t.stop(); return false; }
     const c = cam = { track: t, last: null, tick: null }; $('rCamV').srcObject = s; $('rCamV').play().catch(() => {});
     t.onended = () => { if (cam === c) { closeCam(); ui(); say('攝影機已中斷，錄影會繼續，但沒有攝影機畫面。', 'e'); } };
@@ -462,5 +469,5 @@ const REC = (() => {
     setInterval(() => { if (state === 'rec') ui(); }, 500); devices().then(() => { ready = true; }); ui(); recover().then(() => setTimeout(recover, 3000));   /* 剛重新整理時前一頁可能還沒完全關閉，稍後再找一次 */
   }
   init();
-  return { get on() { return state === 'rec' || state === 'pause'; }, phoneAsk, phoneOn, phoneOff, phoneStream };
+  return { get on() { return state === 'rec' || state === 'pause'; }, phoneAsk, phoneOn, phoneOff, phoneStream, ask, usb, devices };
 })();

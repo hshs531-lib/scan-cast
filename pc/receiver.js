@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v7
+ * 版本：20261227_v8
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v8（2026-12-27）
+ *   ・手機投影新增 USB 輸入：手機經 HDMI 轉接器與擷取卡，顯示整個畫面與聲音，不用掃碼也不經過 OBS
+ *   ・自動配對同一張擷取卡的影像與聲音；選到一般麥克風時先提醒可能有尖叫聲
+ *   ・聲音從電腦喇叭播出，錄影時算電腦聲音，只錄一次
+ *   ・裝置被占用、沒有權限或中途拔線時會說明原因，接回後可重新開始
  * 20261227_v7（2026-12-27）
  *   ・錄影設定改為麥克風、攝影機、電腦聲音、畫質與存放四個等高的框
  *   ・依視窗寬度排成四欄、兩欄或一欄，不再留下半邊空白
@@ -24,15 +29,9 @@
  *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
  *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
  *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
- * 20261227_v3（2026-12-27）
- *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
- *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
- *   ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
- *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
- *   ・新增截圖與 F2、F3、F6 快速鍵
- *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
  *
  * ── 更早版本（簡要）──
+ * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
  * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
@@ -233,6 +232,69 @@ const report = (force) => { const c = $('clip'); if (c.hidden || !c.hasAttribute
 for (const ev of ['play', 'pause', 'seeked', 'ended', 'durationchange']) $('clip').addEventListener(ev, () => report(true));
 $('clip').addEventListener('timeupdate', () => report(false));
 
+/* ── USB 輸入：手機經 HDMI 轉接器與擷取卡接到電腦，畫面與聲音直接由這一頁讀取，不經網路 ── */
+const CAPV = /capture|hdmi|usb video|cam link|elgato|avermedia|live gamer|shadowcast|magewell|擷取/i, CAPA = /capture|hdmi|digital audio|cam link|elgato|avermedia|live gamer|shadowcast|magewell|擷取/i, UKEY = 'sc-usb';
+const USBERR = { NotFoundError: '找不到裝置，請確認擷取卡已接上。', OverconstrainedError: '找不到選擇的裝置，請重新選擇。', NotAllowedError: '沒有使用權限，請按網址列左側的圖示，允許攝影機和麥克風。', NotReadableError: '裝置被其他程式占用（例如 OBS 或視訊會議），請先關閉那個程式。' };
+let usbV = [], usbA = [], usb = null, usbBusy = false, usbPick = {}, usbT = 0;
+try { usbPick = JSON.parse(localStorage.getItem(UKEY) || '{}') || {}; } catch {}
+const uSay = (t, c = '') => { $('uMsg').textContent = t; $('uMsg').className = 'msg ' + c; };
+const keepPick = () => { usbPick = { v: $('uV').value, a: $('uA').value }; try { localStorage.setItem(UKEY, JSON.stringify(usbPick)); } catch {} };
+/* 同一張擷取卡的聲音裝置：先比對同一組，再找名稱像擷取卡的；都沒有就不使用聲音，避免誤開麥克風 */
+function pairOf(v) { return (v && usbA.find((d) => d.groupId && d.groupId === v.groupId)) || (v && CAPV.test(v.label) && usbA.find((d) => CAPA.test(d.label))) || null; }
+async function usbList(keep = true) {
+  let l = []; try { l = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const ok = (d) => d.deviceId && d.label && !['default', 'communications'].includes(d.deviceId), v0 = $('uV').value, a0 = $('uA').value;
+  const anyV = l.some((d) => d.kind === 'videoinput'); usbV = l.filter((d) => d.kind === 'videoinput' && ok(d)); usbA = l.filter((d) => d.kind === 'audioinput' && ok(d));
+  $('uV').replaceChildren(...(usbV.length ? usbV.map((d) => new Option(d.label, d.deviceId)) : [new Option(anyV ? '按「尋找裝置」列出' : '沒有偵測到裝置', '')]));
+  $('uA').replaceChildren(new Option('不使用聲音', 'none'), ...usbA.map((d) => new Option(d.label, d.deviceId)));
+  const has = (a, id) => a.find((d) => d.deviceId === id), v = (keep && has(usbV, v0)) || has(usbV, usbPick.v) || usbV.find((d) => CAPV.test(d.label)) || usbV[0];
+  if (v) $('uV').value = v.deviceId;
+  $('uA').value = keep && v && v.deviceId === v0 && (a0 === 'none' || has(usbA, a0)) ? a0 : v && v.deviceId === usbPick.v && (usbPick.a === 'none' || has(usbA, usbPick.a)) ? usbPick.a : pairOf(v)?.deviceId || 'none';
+  $('uV').disabled = $('uA').disabled = !usbV.length; $('uGo').disabled = usbBusy || !usbV.length;
+}
+/* 瀏覽器允許後才看得到裝置名稱；問完立刻關閉，不會留著攝影機 */
+async function usbFind() {
+  if (usbBusy) return; usbBusy = true; $('uFind').disabled = $('uGo').disabled = true; uSay('請在 Chrome 的詢問視窗按「允許」。');
+  const once = async (c) => (await navigator.mediaDevices.getUserMedia(c)).getTracks().forEach((t) => t.stop()); let err = null;
+  try { await once({ video: true, audio: true }); } catch (e) { err = e; if (e.name !== 'NotAllowedError') { for (const c of [{ video: true }, { audio: true }]) { try { await once(c); } catch (x) { if (c.video) err = x; } } } }
+  usbBusy = false; $('uFind').disabled = false; await usbList(); REC.devices();
+  if (!usbV.length) return uSay(USBERR[err?.name] || '沒有偵測到裝置，請確認擷取卡已接上。', 'e');
+  uSay(usbV.some((d) => CAPV.test(d.label)) ? '已找到擷取裝置，按「開始顯示」。' : '沒有看到名稱像擷取卡的裝置，請自行選擇影像來源。', 'ok');
+}
+async function usbStart() {
+  if (state !== 'wait' || usbBusy || !$('uV').value) return;
+  const v = usbV.find((d) => d.deviceId === $('uV').value), a = usbA.find((d) => d.deviceId === $('uA').value); let useA = a;
+  if (a && !CAPA.test(a.label) && !(v && CAPV.test(v.label) && a.groupId && a.groupId === v.groupId)) {
+    const y = await REC.ask('「' + a.label + '」看起來是一般麥克風。它的聲音會從喇叭播出，可能產生尖叫聲。要播出嗎？', '仍要播出', '只顯示畫面'); if (y === null) return; if (!y) useA = null;
+  }
+  if (state !== 'wait') return;
+  usbBusy = true; $('uGo').disabled = true; uSay('正在開啟裝置…'); let vs, as = null, warn = '';
+  const get = (c) => navigator.mediaDevices.getUserMedia(c), stopAll = () => [vs, as].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
+  try { vs = await get({ video: { deviceId: { exact: v.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } }); }
+  catch (e) { usbBusy = false; await usbList(); return uSay(USBERR[e.name] || '無法開啟這個裝置，請重新插拔後再試。', 'e'); }
+  /* 這是節目聲音，不是人聲：關掉降噪、回音消除與自動音量，避免音樂失真 */
+  if (useA) try { as = await get({ audio: { deviceId: { exact: useA.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } }); } catch (e) { warn = '聲音裝置無法使用，目前只有畫面。'; }
+  usbBusy = false; $('uGo').disabled = false;
+  if (state !== 'wait') { stopAll(); return uSay(''); }                 /* 開啟期間有人掃碼連線，讓給掃碼投影 */
+  const u = usb = { vs, as, v, a: as ? useA : null }; keepPick(); state = 'usb'; uSay('');
+  $('live').srcObject = vs; $('live').play().catch(() => {}); if (as) { $('uSnd').srcObject = as; $('uSnd').play().catch(() => toast('聲音沒有播出，請點一下畫面。')); }
+  $('who').textContent = 'USB 輸入'; $('bEnd').textContent = '結束顯示'; show('live'); panel('stage'); REC.usb(u); if (warn) toast(warn);
+  vs.getVideoTracks()[0].onended = () => { if (usb === u) endUsb('USB 輸入已中斷。請接回裝置，再按「開始顯示」。', 'e'); };
+  if (as) as.getAudioTracks()[0].onended = () => { if (usb === u) { u.a = null; REC.usb(u); toast('USB 聲音已中斷，畫面會繼續。'); } };
+  clearTimeout(usbT); usbT = setTimeout(() => { if (usb === u && !$('live').videoWidth) toast('還沒收到畫面，請確認手機已接上 HDMI 轉接器並解鎖。'); }, 5000);
+  navigator.wakeLock?.request('screen').then((w) => { if (usb === u) wake = w; else w.release(); }).catch(() => {});
+}
+function endUsb(msg, cls = '') {
+  if (state !== 'usb') return; const u = usb; usb = null; clearTimeout(usbT);
+  for (const s of [u.vs, u.as]) s?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  $('live').srcObject = null; $('uSnd').srcObject = null; $('bEnd').textContent = '結束投影'; REC.usb(null); wake?.release().catch(() => {}); wake = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  newQr(); usbList(); uSay(msg, cls);
+}
+$('uFind').onclick = usbFind; $('uGo').onclick = usbStart; $('uA').onchange = keepPick;
+$('uV').onchange = () => { $('uA').value = pairOf(usbV.find((d) => d.deviceId === $('uV').value))?.deviceId || 'none'; keepPick(); };
+navigator.mediaDevices?.addEventListener('devicechange', () => usbList()); usbList(false);
+
 /* ── 按鈕 ── */
 $('bSet').onclick = () => { if (state === 'wait') showSet(); };
 $('bSetX').onclick = () => newQr();
@@ -244,12 +306,12 @@ $('fSet').onsubmit = (e) => {
 };
 $('bNew').onclick = () => newQr('已換成新的 QR code，舊的不能再用。');
 $('bYes').onclick = allow; $('bNo').onclick = () => refuse('denied');
-$('bEnd').onclick = () => finish('已結束投影。');
+$('bEnd').onclick = () => state === 'usb' ? endUsb('已結束顯示。') : finish('已結束投影。');
 $('bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen().catch(() => toast('無法切換全螢幕。'));
 document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕'; });
 $('bOpen').onclick = () => { if (pendingUrl) window.open(pendingUrl, '_blank', 'noopener,noreferrer'); hideUrl(); tx({ k: 'opened' }); };
 $('bSkip').onclick = () => { hideUrl(); tx({ k: 'skipped' }); };
-window.addEventListener('beforeunload', (e) => { if (state === 'live') e.preventDefault(); });
+window.addEventListener('beforeunload', (e) => { if (state === 'live' || state === 'usb') e.preventDefault(); });
 window.addEventListener('pagehide', () => { sig.close(); pc && pc.close(); });
 
 window.addEventListener('sc-mic-off', () => tx({ k: 'micoff' }));
