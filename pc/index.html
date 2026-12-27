@@ -1,9 +1,13 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v3
+  版本：20261227_v4
   
   ── 近 5 版更新概要 ──
+  20261227_v4（2026-12-27）
+    ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
+    ・刪除錄影後改顯示已刪除，不再停留在錄影完成
+    ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
   20261227_v3（2026-12-27）
     ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
     ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
@@ -30,11 +34,11 @@
 <title>掃碼投影</title>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="icon.svg?v=20261227_v3">
-<link rel="manifest" href="app.webmanifest?v=20261227_v3">
-<link rel="stylesheet" href="../ui.css?v=20261227_v3">
-<link rel="stylesheet" href="receiver.css?v=20261227_v3">
-<link rel="stylesheet" href="recorder.css?v=20261227_v3">
+<link rel="icon" href="icon.svg?v=20261227_v4">
+<link rel="manifest" href="app.webmanifest?v=20261227_v4">
+<link rel="stylesheet" href="../ui.css?v=20261227_v4">
+<link rel="stylesheet" href="receiver.css?v=20261227_v4">
+<link rel="stylesheet" href="recorder.css?v=20261227_v4">
 </head>
 <body>
 <header id="top">
@@ -56,6 +60,8 @@
       <div class="rrow" data-lock><span class="rlab">畫質</span><div><div id="rQ" class="seg" role="group" aria-label="畫質"><button class="segb" type="button" data-v="l">低</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="h">高</button></div></div></div>
       <div class="rrow" data-lock><span class="rlab">解析度上限</span><div><div id="rRes" class="seg" role="group" aria-label="解析度上限"><button class="segb" type="button" data-v="720">720p</button><button class="segb" type="button" data-v="1080">1080p</button><button class="segb" type="button" data-v="0">原始</button></div></div></div>
       <div class="checks" data-lock><label class="chk"><input id="rCount" type="checkbox">倒數 3 秒</label><label class="chk"><input id="rCur" type="checkbox">錄滑鼠游標</label><label class="chk"><input id="rNoise" type="checkbox">麥克風降噪</label></div>
+      <div class="rrow rdir"><span class="rlab">存放位置</span><div><p id="rDir"></p><div class="acts"><button id="rDirB" class="btn ghost" type="button">指定資料夾</button><button id="rDirX" class="btn ghost" type="button" hidden>改回每次詢問</button></div></div></div>
+      <p class="note">Chrome 不允許選「桌面」「文件」「下載」本身時，請在裡面新增一個資料夾再選。</p>
     </div>
     <div>
       <div id="rPrevBox" hidden><video id="rPrev" muted playsinline></video></div>
@@ -112,9 +118,9 @@
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　影音由手機直接傳到這台電腦，不經過中繼伺服器，投影內容關閉本頁後不留存。</footer>
-<script src="../config.js?v=20261227_v3"></script>
-<script src="../common.js?v=20261227_v3"></script>
-<script src="recorder.js?v=20261227_v3"></script>
-<script type="module" src="receiver.js?v=20261227_v3"></script>
+<script src="../config.js?v=20261227_v4"></script>
+<script src="../common.js?v=20261227_v4"></script>
+<script src="recorder.js?v=20261227_v4"></script>
+<script type="module" src="receiver.js?v=20261227_v4"></script>
 </body>
 </html>

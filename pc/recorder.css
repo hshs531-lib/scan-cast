@@ -1,7 +1,11 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v3
+ * 版本：20261227_v4
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v4（2026-12-27）
+ *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
+ *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
+ *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
  * 20261227_v3（2026-12-27）
  *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
  *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
@@ -31,6 +35,7 @@
 .checks{display:flex;flex-wrap:wrap;gap:4px 20px}
 .volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:3.4em;text-align:end;font-variant-numeric:tabular-nums}
 select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit}
+.rdir{margin-top:12px;align-items:start}.rdir p{margin:0 0 6px;overflow-wrap:anywhere}
 .meter{height:6px;margin:4px 0 0}
 .rgo{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.rgo #rGo{flex:1;min-width:13em}
 #rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}

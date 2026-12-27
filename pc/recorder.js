@@ -1,7 +1,11 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v3
+ * 版本：20261227_v4
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v4（2026-12-27）
+ *   ・錄影預設改為整個螢幕，並開啟麥克風；已用過的電腦保留原設定
+ *   ・刪除錄影後改顯示已刪除，不再停留在錄影完成
+ *   ・可指定固定的存放資料夾，錄完自動存檔；無法寫入時影片保留在清單
  * 20261227_v3（2026-12-27）
  *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
  *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
@@ -24,7 +28,7 @@
 /* 螢幕錄影：範圍、聲音、暫停、截圖、暫存與儲存。影片只存在這台電腦，不上傳 */
 const REC = (() => {
   const $ = (id) => document.getElementById(id);
-  const KEY = 'sc-rec', DEF = { src: 'tab', mic: false, micId: '', micVol: 100, pc: true, pcVol: 100, noise: true, count: true, cursor: true, fps: '30', q: 'm', res: '1080' };
+  const KEY = 'sc-rec', DEF = { src: 'screen', mic: true, micId: '', micVol: 100, pc: true, pcVol: 100, noise: true, count: true, cursor: true, fps: '30', q: 'm', res: '1080' };
   const RATE = { l: 2.5e6, m: 5e6, h: 10e6 }, SLICE = 3000;
   const V = ['avc1.640033,mp4a.40.2', 'avc1.4D0033,mp4a.40.2', 'avc1.42E033,mp4a.40.2', 'avc1.640033,opus', 'avc1.4D0033,opus', 'avc1.42E033,opus'].map((c) => 'video/mp4;codecs=' + c).concat('video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus');
   const A = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus'];
@@ -65,29 +69,57 @@ const REC = (() => {
   }
   const drop = async (id) => { try { await (await root()).removeEntry(id, { recursive: true }); } catch {} };
 
+  /* ── 固定存放資料夾：只記住使用者自己選的資料夾，寫入前一律確認權限 ── */
+  let dir = null;
+  const idb = (fn) => new Promise((ok, no) => { const q = indexedDB.open('sc-rec', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onerror = () => no(q.error); q.onsuccess = () => { const t = q.result.transaction('kv', 'readwrite'), x = fn(t.objectStore('kv')); t.oncomplete = () => { q.result.close(); ok(x?.result); }; t.onerror = () => no(t.error); }; });
+  const allowed = async () => { try { return !!dir && await dir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch { return false; } };
+  function dirUi() { $('rDir').textContent = dir ? '自動存到「' + dir.name + '」' : '每次錄完再選位置'; $('rDirX').hidden = !dir; $('rDirB').textContent = dir ? '更換' : '指定資料夾'; }
+  async function chooseDir() {
+    if (!window.showDirectoryPicker) return say('這個瀏覽器不支援指定資料夾，錄完請按「儲存」。', 'e');
+    try { dir = await window.showDirectoryPicker({ id: 'sc-rec', mode: 'readwrite', startIn: 'videos' }); await idb((s) => s.put(dir, 'dir')); dirUi(); say('之後錄完會自動存到「' + dir.name + '」。', 'ok'); }
+    catch (e) { if (e.name !== 'AbortError') say('無法使用這個資料夾，請換一個再試。', 'e'); }
+  }
+  async function clearDir() { dir = null; dirUi(); await idb((s) => s.delete('dir')).catch(() => {}); say('已改回每次錄完再選位置。'); }
+  /* 重新開啟頁面後，Chrome 可能要再確認一次權限；趁按下「錄影」時詢問 */
+  const askDir = async () => { try { if (dir && !(await allowed())) await dir.requestPermission({ mode: 'readwrite' }); } catch {} };
+  async function freeName(name) { const i = name.lastIndexOf('.'); for (let n = 1; ; n++) { const x = n === 1 ? name : name.slice(0, i) + '_' + n + name.slice(i); try { await dir.getFileHandle(x); } catch (e) { if (e.name === 'NotFoundError') return x; throw e; } } }
+
   /* ── 完成的錄影：儲存或刪除後，暫存就清掉 ── */
-  function result(id, dir, mime, size, note = '') {
+  function result(id, tmp, mime, size, note = '') {
     const audio = mime.startsWith('audio'), ext = mime.includes('mp4') ? (audio ? 'm4a' : 'mp4') : 'webm', name = '掃碼投影_' + id.slice(0, 15) + '.' + ext;
     unsaved++; seen.add(id);
     const li = document.createElement('li'), info = document.createElement('div'), b1 = document.createElement('button'), b2 = document.createElement('button'), v = document.createElement(audio ? 'audio' : 'video');
     const b = document.createElement('b'); b.textContent = name; const s = document.createElement('span'); s.className = 'note'; s.textContent = '　' + SC.size(size) + (note ? '　' + note : ''); info.append(b, s);
     v.controls = true; v.preload = 'metadata'; let url = '';
     v.onloadedmetadata = () => { if (!audio && !v.videoWidth) s.textContent += '　沒有錄到畫面，請把畫質或解析度調低再試'; };
-    assemble(dir, mime).then((f) => { url = URL.createObjectURL(f); v.src = url; });
+    assemble(tmp, mime).then((f) => { url = URL.createObjectURL(f); v.src = url; });
     b1.type = b2.type = 'button'; b1.className = 'btn'; b1.textContent = '儲存'; b2.className = 'btn danger'; b2.textContent = '刪除';
     const done = async () => { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); li.remove(); unsaved--; await drop(id); $('rOut').hidden = !$('rList').children.length; };
     b1.onclick = async () => {
       b1.disabled = b2.disabled = true;
       try {
-        const f = await assemble(dir, mime);
+        const f = await assemble(tmp, mime);
         if (window.showSaveFilePicker) {
-          const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: audio ? '聲音' : '影片', accept: { [mime]: ['.' + ext] } }] });
+          const h = await window.showSaveFilePicker({ suggestedName: name, ...(dir ? { startIn: dir } : {}), types: [{ description: audio ? '聲音' : '影片', accept: { [mime]: ['.' + ext] } }] });
           b1.textContent = '儲存中…'; await f.stream().pipeTo(await h.createWritable()); await done(); say('已儲存：' + h.name, 'ok');
         } else { save(f, name); b1.disabled = b2.disabled = false; say('已交給瀏覽器下載。確認檔案完整後，再按刪除清掉暫存。', 'ok'); }
       } catch (e) { b1.textContent = '儲存'; b1.disabled = b2.disabled = false; say(e.name === 'AbortError' ? '還沒有儲存，影片仍保留在這裡。' : '儲存失敗，影片仍保留在這裡，請換一個位置再試。', e.name === 'AbortError' ? '' : 'e'); }
     };
-    b2.onclick = () => { if (b2.dataset.sure) return done(); b2.dataset.sure = '1'; b2.textContent = '再按一次確定刪除'; setTimeout(() => { delete b2.dataset.sure; b2.textContent = '刪除'; }, 4000); };
+    b2.onclick = () => { if (b2.dataset.sure) return done().then(() => say('已刪除這段錄影。')); b2.dataset.sure = '1'; b2.textContent = '再按一次確定刪除'; setTimeout(() => { delete b2.dataset.sure; b2.textContent = '刪除'; }, 4000); };
     const acts = document.createElement('div'); acts.className = 'acts'; acts.append(b1, b2); li.append(info, v, acts); $('rList').prepend(li); $('rOut').hidden = false;
+    return async () => {                                             /* 自動存到指定資料夾；失敗就留在清單 */
+      b1.disabled = b2.disabled = true; b1.textContent = '儲存中…'; let x = '';
+      try { x = await freeName(name); const f = await assemble(tmp, mime), w = await (await dir.getFileHandle(x, { create: true })).createWritable(); await f.stream().pipeTo(w); }
+      catch (e) { b1.textContent = '儲存'; b1.disabled = b2.disabled = false; throw e; }
+      await done(); return x;
+    };
+  }
+  async function settle(auto, msg, c) {
+    if (!auto) return say(msg || '沒有錄到內容。', c);
+    if (!dir) return say((msg ? msg + ' ' : '錄影完成，') + '請按下方的「儲存」選擇存放位置。', c || 'ok');
+    const n = dir.name; if (!(await allowed())) return say('錄影完成，但 Chrome 還沒允許寫入「' + n + '」，請按下方的「儲存」。', 'e');
+    say('錄影完成，正在存到「' + n + '」，請不要關閉頁面…', 'ok');
+    try { const x = await auto(); say((msg ? msg + ' ' : '') + '已存到「' + n + '」：' + x, c || 'ok'); } catch (e) { console.info('auto', e.name); say('無法存到「' + n + '」，影片仍保留在下方，請按「儲存」。', 'e'); }
   }
   function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   async function recover() {
@@ -191,18 +223,18 @@ const REC = (() => {
     try {
       if (failed) await new Promise((r) => { m.onstop = r; setTimeout(r, 1500); });      /* 等最後一段資料寫完 */
       else if (m.state !== 'inactive') await new Promise((r) => { m.onstop = r; m.onerror = null; m.stop(); });
-      await finishFile(f, '前一段');
+      const auto = await finishFile(f, '前一段'); if (auto && await allowed()) auto().catch(() => {});
       if (++restarts > 20) return stop('錄影多次中斷，已停止。前面的內容都有保留。', 'e');
       if (state === 'rec' || state === 'pause') { const was = state; await begin(audioOnly); if (was === 'pause') pause(); say('錄影曾短暫中斷，已自動接著錄下一段，前一段已保留。'); }
     } catch { stop('錄影中斷，前面的內容已保留。', 'e'); } finally { parting = false; }
   }
-  async function finishFile(f, note) { await f.q; f.release?.(); if (f.n) result(f.id, f.dir, f.mime, f.size, note); else await drop(f.id); }
+  async function finishFile(f, note) { await f.q; f.release?.(); if (f.n) return result(f.id, f.dir, f.mime, f.size, note); await drop(f.id); return null; }
   async function stop(msg = '', c = '') {
     if (state === 'count' || state === 'pick') { countStop?.(); return; }
     if (state !== 'rec' && state !== 'pause') return;
     acc = seconds() * 1000; set('save'); const m = mr, f = cur; mr = null;
     if (m && m.state !== 'inactive') await new Promise((r) => { m.onstop = r; m.onerror = r; m.stop(); });
-    if (m) await finishFile(f); teardown(); openPanel(true); say(msg || '錄影完成，請按「儲存」選擇存放位置。', c || 'ok');
+    const auto = m ? await finishFile(f) : null; teardown(); openPanel(true); if (!m) return say(msg || '錄影已停止，請查看下方的清單。', c); await settle(auto, msg, c);
   }
   function teardown() {
     dropMic(); disp?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); disp = null; stream?.getVideoTracks().forEach((t) => t.stop()); stream = null; gPc = null; mr = null; cur = null; countStop = null;
@@ -252,7 +284,8 @@ const REC = (() => {
     chk('rPc', 'pc'); chk('rNoise', 'noise'); chk('rCount', 'count'); chk('rCur', 'cursor');
     vol('rMicVol', 'micVol', () => gMic); vol('rPcVol', 'pcVol', () => gPc);
     $('rMicId').onchange = () => { S.micId = $('rMicId').value; saveCfg(); };
-    $('bRec').onclick = () => openPanel($('rPanel').hidden); $('rClose').onclick = () => openPanel(false);
+    $('bRec').onclick = () => { openPanel($('rPanel').hidden); if (!$('rPanel').hidden) askDir(); }; $('rDirB').onclick = chooseDir; $('rDirX').onclick = clearDir;
+    dirUi(); idb((s) => s.get('dir')).then((d) => { if (d) { dir = d; dirUi(); } }).catch(() => {}); $('rClose').onclick = () => openPanel(false);
     $('rGo').onclick = () => state === 'idle' ? start() : stop(); $('rPause').onclick = $('hPause').onclick = pause; $('hStop').onclick = () => stop(); $('rShot').onclick = shot;
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !['F2', 'F3', 'F6'].includes(e.key)) return; e.preventDefault(); if (e.repeat) return;
