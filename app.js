@@ -1,7 +1,14 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v2
+ * 版本：20261227_v3
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v3（2026-12-27）
+ *   ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
+ *   ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
+ *   ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
+ *   ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
+ *   ・新增截圖與 F2、F3、F6 快速鍵
+ *   ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
  * 20261227_v2（2026-12-27）
  *   ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
  *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
@@ -124,6 +131,7 @@ function onData(e) {
     case 'shown': endJob(m.id); say(m.kind === 'video' ? '影片已在電腦播放。' : '照片已投影。', 'ok'); if (m.kind === 'video') $('vidCtl').hidden = false; break;
     case 'time': dur = m.d; if (!seeking) $('seek').value = dur ? m.t / dur * 1000 : 0; $('vT').textContent = SC.clock(m.t) + ' / ' + SC.clock(dur); $('bPlay').textContent = m.p ? '播放' : '暫停'; $('bPlay').dataset.p = m.p ? '1' : ''; break;
     case 'err': if (m.id) endJob(m.id); say(ERR[m.c] || '發生錯誤，請再試一次。', 'e'); break;
+    case 'rec': $('recOn').hidden = !m.on; break;
     case 'opened': say('電腦已開啟網址。', 'ok'); break;
     case 'skipped': say('電腦端略過了這個網址。'); break;
   }

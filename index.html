@@ -1,9 +1,16 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v2
+  版本：20261227_v3
   
   ── 近 5 版更新概要 ──
+  20261227_v3（2026-12-27）
+    ・新增電腦接收網頁 pc，開啟就顯示 QR code，不必安裝擴充功能
+    ・新增螢幕錄影：投影分頁、視窗、整個螢幕、只錄聲音，可暫停與倒數
+    ・可選麥克風與電腦聲音並調音量，設定影格率、畫質、解析度與游標
+    ・錄影每 3 秒寫入暫存，誤關或當機後可找回；手機會顯示電腦正在錄影
+    ・新增截圖與 F2、F3、F6 快速鍵
+    ・擴充功能內建手機網頁網址並可恢復預設；網頁連結加上版本參數避免新舊檔混用
   20261227_v2（2026-12-27）
     ・修正無法配對：改用 PeerJS 公用服務接受的標準訊息格式
     ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
@@ -25,15 +32,15 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; connect-src wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
 <title>掃碼投影</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="ui.css">
-<link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="ui.css?v=20261227_v3">
+<link rel="stylesheet" href="phone.css?v=20261227_v3">
 </head>
 <body>
 <header><h1>掃碼投影</h1><div id="fs" class="seg" role="group" aria-label="字級"></div></header>
 <main>
   <section id="pInfo" class="card center"><div id="spin" class="spin"></div><h2 id="iT">連線中</h2><p id="iM"></p><p id="iC" class="code" hidden></p></section>
   <section id="pLive" hidden>
-    <div class="stat"><span class="pill">已連線</span><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
+    <div class="stat"><span class="acts"><span class="pill">已連線</span><span id="recOn" class="pill rec" role="status" hidden>電腦正在錄影</span></span><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
     <div id="tabs" class="seg wide" role="group" aria-label="投影內容">
       <button class="segb on" type="button" data-p="cam">相機</button><button class="segb" type="button" data-p="pic">照片</button><button class="segb" type="button" data-p="vid">影片</button><button class="segb" type="button" data-p="web">網址</button>
     </div>
@@ -62,8 +69,8 @@
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　內容直接傳到電腦，不存到雲端。投影時請不要關閉或切換這個頁面。</footer>
-<script src="config.js"></script>
-<script src="common.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=20261227_v3"></script>
+<script src="common.js?v=20261227_v3"></script>
+<script src="app.js?v=20261227_v3"></script>
 </body>
 </html>
