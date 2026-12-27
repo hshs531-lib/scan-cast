@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v5
+ * 版本：20261227_v6
  *
  * ── 近 5 版更新概要 ──
+ * 20261227_v6（2026-12-27）
+ *   ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
+ *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
+ *   ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
+ *   ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
  * 20261227_v5（2026-12-27）
  *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
  *   ・可播放測試音，並測試能否錄到電腦聲音
@@ -25,12 +30,9 @@
  *   ・QR code 金鑰改用來驗證兩端身分與連線指紋，不符就停止連線
  *   ・拒絕連線時短暫接通，只傳送拒絕原因
  *   ・新舊版本混用時提示更新擴充功能
- * 20261227_v1（2026-12-27）
- *   ・新增 Chrome 擴充功能接收頁：產生一次性、5 分鐘到期的 QR code
- *   ・電腦端按允許才連線，兩端顯示相同的 4 位數字供核對
- *   ・可投影相機（含麥克風、切換鏡頭）、照片（可多選）、影片（含聲音、遙控播放）與網址
- *   ・影音以 WebRTC 點對點直傳，不使用中繼；無法直連時提示改用手機熱點
- *   ・配對資料以 QR code 內的金鑰加密，配對服務看不到內容
+ *
+ * ── 更早版本（簡要）──
+ * 20261227_v1　初版：掃碼投影相機、照片、影片與網址
  */
 /* 螢幕錄影：範圍、聲音、暫停、截圖、暫存與儲存。影片只存在這台電腦，不上傳 */
 const REC = (() => {
@@ -143,7 +145,7 @@ const REC = (() => {
   }
 
   /* ── 收音：同一時間只用一個來源（電腦、攝影機或手機的麥克風），避免尖叫聲 ── */
-  let mix = null, gRoute = null, mic = null, micSeq = 0, testing = false, testT = 0, levelT = 0, heard = 0, warned = false, pcAn = null, spk = false, mics = [], cams = [], askNow = null;
+  let mix = null, gRoute = null, mic = null, micSeq = 0, testing = false, testT = 0, levelT = 0, heard = 0, warned = false, pcAn = null, spk = false, mics = [], cams = [], askNow = null, askKind = '', pcHeard = 0, pcWarned = false, pcEver = false;
   const phone = { stream: null, on: false, sel: false };
   const context = () => { ctx ||= new AudioContext(); ctx.resume().catch(() => {}); return ctx; };
   const choice = () => phone.sel ? (phone.on ? 'phone' : 'none') : S.mic === 'none' || !mics.length ? 'none' : S.mic;
@@ -177,12 +179,17 @@ const REC = (() => {
     clearInterval(levelT); let top = 0, at = 0;
     levelT = setInterval(() => {
       if (!mic && !pcAn) { clearInterval(levelT); show('rMeter', 0); show('rPcMeter', 0); $('rMicS').textContent = ''; return; }
-      if (pcAn) show('rPcMeter', peak(pcAn, 4096)); else show('rPcMeter', 0);
-      if (!mic) { show('rMeter', 0); $('rMicS').textContent = ''; return; }
-      const now = Date.now(), p = peak(mic.an, 4096), all = peak(mic.an, 16384); show('rMeter', p);
+      const now = Date.now(), alerts = [], tell = () => { if (alerts.length) say(alerts.join('') + '錄影仍在繼續。', 'e'); };
+      if (pcAn) {
+        show('rPcMeter', peak(pcAn, 4096)); if (peak(pcAn, 16384) >= 0.001) { pcHeard = now; pcWarned = false; pcEver = true; }
+        if (state === 'rec' && gPc && !pcWarned && now - pcHeard > 10000) { pcWarned = true; alerts.push('電腦聲音已經 10 秒沒有訊號。如果正在播放聲音，請檢查電腦是否靜音，或聲音是否從其他裝置播出。'); }
+      } else show('rPcMeter', 0);
+      if (!mic) { show('rMeter', 0); $('rMicS').textContent = ''; return tell(); }
+      const p = peak(mic.an, 4096), all = peak(mic.an, 16384); show('rMeter', p);
       if (all >= 0.004) { heard = now; warned = false; } if (all > top || now - at > 1200) { top = all; at = now; }
       const s = top < 0.004 ? '沒有聲音' : top >= 0.97 ? '太大聲' : '音量正常'; $('rMicS').textContent = s; $('rMicS').className = 'mst ' + (s === '音量正常' ? 'ok' : 'e');
-      if (state === 'rec' && !warned && now - heard > 10000) { warned = true; say('麥克風已經 10 秒沒有聲音，請確認有沒有接好或被靜音。錄影仍在繼續。', 'e'); }
+      if (state === 'rec' && !warned && now - heard > 10000) { warned = true; alerts.push('麥克風已經 10 秒沒有聲音，請確認有沒有接好或被靜音。'); }
+      tell();
     }, 100);
     function show(id, v) { $(id).style.width = Math.min(100, Math.sqrt(v) * 100) + '%'; }
   }
@@ -223,7 +230,7 @@ const REC = (() => {
     try { s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include', monitorTypeSurfaces: 'include' }); }
     catch (e) { $('rPcT').disabled = false; return say(e.name === 'NotAllowedError' ? '已取消測試。' : '無法測試，請換一個範圍再試。', ''); }
     try {
-      const a = s.getAudioTracks()[0]; if (!a) return say('沒有收到聲音：分享時沒有勾選「同時分享音訊」，或這個範圍不支援聲音。請改選「整個螢幕」並勾選後再測。', 'e');
+      const a = s.getAudioTracks()[0]; if (!a) return say('沒有收到聲音：沒有打開「分享時包含系統音訊」，或這個範圍不支援聲音。請選「整個螢幕畫面」並打開後再測。', 'e');
       const c = context(), n = c.createMediaStreamSource(new MediaStream([a])); pcAn = analyser(n); levels(); let top = 0; tone(2);
       for (let i = 0; i < 25; i++) { await new Promise((r) => setTimeout(r, 100)); top = Math.max(top, peak(pcAn, 8192)); } n.disconnect();
       say(top > 0.004 ? '可以錄到電腦聲音。' : '有分享音訊，但沒有收到聲音。請檢查電腦是否靜音，或輸出裝置是否正確。', top > 0.004 ? 'ok' : 'e');
@@ -231,12 +238,13 @@ const REC = (() => {
   }
 
   /* 詢問視窗：全螢幕時也看得到 */
-  function ask(text, yes) { askNow?.(false); return new Promise((r) => { const d = $('rAsk'); $('rAskT').textContent = text; $('rAskY').textContent = yes; askNow = (v) => { askNow = null; d.close(); r(v); }; $('rAskY').onclick = () => askNow?.(true); $('rAskN').onclick = () => askNow?.(false); d.oncancel = () => askNow?.(false); d.showModal(); }); }
+  /* 回傳 true＝確定，false＝另一個選項，null＝按 Esc 關閉 */
+  function ask(text, yes, no = '取消', kind = '') { askNow?.(null); askKind = kind; $('rAskN').textContent = no; return new Promise((r) => { const d = $('rAsk'); $('rAskT').textContent = text; $('rAskY').textContent = yes; askNow = (v) => { askNow = null; d.close(); r(v); }; $('rAskY').onclick = () => askNow?.(true); $('rAskN').onclick = () => askNow?.(false); d.oncancel = (e) => { e.preventDefault(); askNow?.(null); }; d.showModal(); }); }
 
   /* ── 手機當麥克風：由接收頁呼叫 ── */
   async function phoneAsk() {
     if (phone.sel) return true;
-    if (mic && !(await ask('手機要開啟麥克風。電腦正在使用「' + mic.label + '」，同時使用兩個會產生回音。要改用手機麥克風嗎？', '改用手機'))) return false;
+    if (mic && !(await ask('手機要開啟麥克風。電腦正在使用「' + mic.label + '」，同時使用兩個會產生回音。要改用手機麥克風嗎？', '改用手機', '取消', 'phone'))) return false;
     if (!phone.stream) return false; phone.sel = true; closeMic(); devices(); return true;
   }
   async function phoneOn() { phone.on = true; if (phone.sel && (active() || testing)) { await useMic(); if (active()) say('已改用手機麥克風收音。', 'ok'); } devices(); }
@@ -245,7 +253,7 @@ const REC = (() => {
     if (was && active()) say('手機麥克風已關閉，目前沒有收音。要改用電腦麥克風，請在錄影面板選擇。', 'e'); else phone.sel = false;
     devices();
   }
-  function phoneStream(s) { phone.stream = s; $('spk').srcObject = s; $('spk').muted = !spk; if (s) $('spk').play().catch(() => {}); else { askNow?.(false); phoneOff(); speaker(false); } devices(); }
+  function phoneStream(s) { phone.stream = s; $('spk').srcObject = s; $('spk').muted = !spk; if (s) $('spk').play().catch(() => {}); else { if (askKind === 'phone') askNow?.(false); phoneOff(); speaker(false); } devices(); }
   function speaker(on) { spk = on; $('spk').muted = !on; $('rSpk').checked = on; route(); }
 
   /* ── 攝影機小視窗 ── */
@@ -308,6 +316,10 @@ const REC = (() => {
     })().catch(() => { over = true; });
     return g;
   }
+  function noAudio(s) {
+    const k = s.getVideoTracks()[0]?.getSettings().displaySurface;
+    return '沒有收到電腦聲音。' + (k === 'window' ? '單一視窗通常不能錄聲音。需要聲音時，請按「重新選擇」，改選「整個螢幕畫面」，並打開「分享時包含系統音訊」。' : k === 'browser' ? '請按「重新選擇」，並打開分享視窗下方的音訊開關。' : '請按「重新選擇」，點選螢幕後，打開下方的「分享時包含系統音訊」，再按「分享」。');
+  }
   async function start() {
     if (active()) return;
     if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder || !navigator.storage?.getDirectory) return say('這個瀏覽器不支援錄影，請改用最新版 Chrome 或 Edge。', 'e');
@@ -318,12 +330,19 @@ const REC = (() => {
       context(); dest = ctx.createMediaStreamDestination(); mix = ctx.createDynamicsCompressor(); mix.threshold.value = -6; mix.knee.value = 0; mix.ratio.value = 20; mix.attack.value = 0.003; mix.release.value = 0.15; mix.connect(dest);   /* 限制突然的大音量 */
       if (gRoute) gRoute.connect(mix);
       if (!audioOnly || S.pc) {
-        try { disp = await navigator.mediaDevices.getDisplayMedia(options()); }
+        try {
+          for (;;) {                                                   /* 沒收到電腦聲音就先攔下來，避免錄完才發現 */
+            disp = await navigator.mediaDevices.getDisplayMedia(options()); if (!S.pc || disp.getAudioTracks().length) break;
+            const only = audioOnly && choice() === 'none', go = await ask(noAudio(disp), '重新選擇', only ? '取消錄影' : '不錄電腦聲音，繼續');
+            const gone = disp.getVideoTracks()[0]?.readyState !== 'live'; if (go === false && !only && !gone) break;
+            disp.getTracks().forEach((t) => t.stop()); disp = null; if (!go) throw { name: 'NotAllowedError' };
+          }
+        }
         catch (e) { teardown(); return say(e.name === 'NotAllowedError' ? '已取消，沒有開始錄影。' : '無法擷取畫面，請換一個範圍再試。', e.name === 'NotAllowedError' ? '' : 'e'); }
         const a = disp.getAudioTracks()[0];
         if (a) { gPc = ctx.createGain(); gPc.gain.value = S.pcVol / 100; ctx.createMediaStreamSource(new MediaStream([a])).connect(gPc); gPc.connect(mix); pcAn = analyser(gPc); route(); levels(); }
-        else if (S.pc) warn = '沒有錄到電腦聲音，下次分享時請勾選「同時分享音訊」。';
-        if (audioOnly && !a && choice() === 'none') { teardown(); return say('沒有聲音可以錄，分享時請勾選「同時分享音訊」。', 'e'); }
+        else if (S.pc) warn = '這次不會錄到電腦聲音。';
+        if (audioOnly && !a && choice() === 'none') { teardown(); return say('沒有聲音可以錄，請打開「分享時包含系統音訊」。', 'e'); }
         disp.getVideoTracks()[0].onended = () => stop('已停止分享，錄影結束。');
       }
       if (choice() !== 'none' && !mic) { try { await openMic(); } catch (e) { closeMic(); warn += (MICERR[e.name] || '無法使用麥克風。') + '這次不會錄到麥克風。'; if (audioOnly && !gPc) { teardown(); return say(MICERR[e.name] || '無法使用麥克風。', 'e'); } } }
@@ -334,7 +353,7 @@ const REC = (() => {
       if (S.count) { set('count'); for (countT = 3; countT > 0; countT--) { ui(); if (await new Promise((r) => { countStop = () => r(true); setTimeout(() => r(false), 1000); })) { teardown(); return say('已取消，沒有開始錄影。'); } } }
       if (!disp && !audioOnly) return;                              /* 倒數時已停止分享 */
       stream = new MediaStream([...(audioOnly ? [] : [fixed(disp.getVideoTracks()[0])]), ...dest.stream.getAudioTracks()]);
-      acc = 0; restarts = 0; await begin(audioOnly);
+      acc = 0; restarts = 0; pcHeard = Date.now(); pcWarned = pcEver = false; await begin(audioOnly);
       if (!audioOnly) { $('rPrev').srcObject = new MediaStream(stream.getVideoTracks()); $('rPrev').play().catch(() => {}); }
       say(warn, warn ? 'e' : '');
     } catch (e) { console.warn('rec', e.name, e.message); teardown(); say('無法開始錄影，請再試一次。', 'e'); }
@@ -357,12 +376,15 @@ const REC = (() => {
       if (state === 'rec' || state === 'pause') { const was = state; await begin(audioOnly); if (was === 'pause') pause(); say('錄影曾短暫中斷，已自動接著錄下一段，前一段已保留。'); }
     } catch { stop('錄影中斷，前面的內容已保留。', 'e'); } finally { parting = false; }
   }
-  async function finishFile(f, note) { await f.q; f.release?.(); if (f.n) return result(f.id, f.dir, f.mime, f.size, note); await drop(f.id); return null; }
+  /* 沒錄到電腦聲音時，在清單註明 */
+  const pcNote = () => !S.pc ? '' : !gPc ? '沒有錄到電腦聲音' : !pcEver ? '電腦聲音全程沒有訊號' : '';
+  async function finishFile(f, note = '') { await f.q; f.release?.(); if (f.n) return result(f.id, f.dir, f.mime, f.size, [note, pcNote()].filter(Boolean).join('，')); await drop(f.id); return null; }
   async function stop(msg = '', c = '') {
     if (state === 'count' || state === 'pick') { countStop?.(); return; }
     if (state !== 'rec' && state !== 'pause') return;
     acc = seconds() * 1000; set('save'); const m = mr, f = cur; mr = null;
     if (m && m.state !== 'inactive') await new Promise((r) => { m.onstop = r; m.onerror = r; m.stop(); });
+    const lack = pcNote(); if (lack && !msg) msg = '錄影完成，但' + lack + '。';
     const auto = m ? await finishFile(f) : null; teardown(); openPanel(true); if (!m) return say(msg || '錄影已停止，請查看下方的清單。', c); await settle(auto, msg, c);
   }
   function teardown() {
@@ -397,6 +419,7 @@ const REC = (() => {
     $('rTime').textContent = state === 'count' ? '倒數 ' + countT : (state === 'pause' ? '已暫停 ' : '錄影中 ') + SC.clock(seconds());
     for (const e of $('rPanel').querySelectorAll('[data-lock] button,[data-lock] input,[data-lock] select')) e.disabled = busy;
     $('bRec').disabled = busy && S.src === 'tab';
+    $('rHint').hidden = busy || !S.pc; $('rHint').textContent = { tab: 'Chrome 詢問時，請保留分享視窗的音訊開關開啟，才會錄到電腦聲音。', window: '單一視窗通常錄不到聲音。需要電腦聲音時，請改選「整個螢幕」。' }[S.src] || '接下來請點選要錄的螢幕，並打開「分享時包含系統音訊」，才會錄到電腦聲音。';
     $('rPrevBox').hidden = !on || S.src === 'audio';
     $('rTest').textContent = testing ? '停止測試' : '測試麥克風'; for (const id of ['rTest', 'rTry', 'rTone', 'rPcT']) $(id).disabled = busy; $('rTry').disabled ||= !mics.length && !phone.on;
     $('rMicU').textContent = mic ? '使用中：' + mic.label : ''; $('rCamP').textContent = preview ? '關閉預覽' : '預覽攝影機'; $('rCamP').disabled = busy || !cams.length; $('rCamBox').hidden = !cam || !(preview || busy); $('rCamV').classList.toggle('mir', S.mirror); $('rCamV').classList.toggle('cir', S.camShape === 'c');
@@ -407,8 +430,8 @@ const REC = (() => {
   function init() {
     try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (typeof s.mic === 'boolean') s.mic = s.mic ? s.micId || 'auto' : 'none'; for (const k in DEF) if (typeof s[k] === typeof DEF[k]) S[k] = s[k]; } catch {}
     if (!['tab', 'window', 'screen', 'audio'].includes(S.src)) S.src = 'tab'; if (!RATE[S.q]) S.q = 'm'; if (!['15', '30', '60'].includes(S.fps)) S.fps = '30'; if (!['0', '1080', '720'].includes(S.res)) S.res = '1080'; if (!['c', 's'].includes(S.camShape)) S.camShape = 'c'; if (!['s', 'm', 'l'].includes(S.camSize)) S.camSize = 'm'; if (!['br', 'bl', 'tr', 'tl'].includes(S.camPos)) S.camPos = 'br';
-    seg('rSrc', 'src'); seg('rFps', 'fps'); seg('rQ', 'q'); seg('rRes', 'res');
-    chk('rPc', 'pc'); chk('rNoise', 'noise'); chk('rCount', 'count'); chk('rCur', 'cursor'); chk('rMir', 'mirror', ui);
+    seg('rSrc', 'src', ui); seg('rFps', 'fps'); seg('rQ', 'q'); seg('rRes', 'res');
+    chk('rPc', 'pc', ui); chk('rNoise', 'noise'); chk('rCount', 'count'); chk('rCur', 'cursor'); chk('rMir', 'mirror', ui);
     seg('rShape', 'camShape', ui); seg('rSize', 'camSize'); seg('rPos', 'camPos');
     chk('rCam', 'cam', async () => { if (!S.cam) { preview = false; closeCam(); return ui(); } if ((state === 'rec' || state === 'pause') && S.src !== 'audio') { try { await openCam(); if (active()) { if (cam) cam.tick = tickOut; } else closeCam(); } catch (e) { say((CAMERR[e.name] || '無法使用攝影機') + '，錄影仍在繼續。', 'e'); } } ui(); });
     $('rCamId').onchange = async () => { S.camId = $('rCamId').value; saveCfg(); if (!cam) return; const t = cam.tick; closeCam(); try { await openCam(); if (cam) cam.tick = t; } catch (e) { say((CAMERR[e.name] || '無法使用攝影機') + '，請換一台再試。', 'e'); } ui(); };
