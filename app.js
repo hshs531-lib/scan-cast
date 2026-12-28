@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v9
+ * 版本：20261228_v1
  *
  * ── 近 5 版更新概要 ──
+ * 20261228_v1（2026-12-28）
+ *   ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
+ *   ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
+ *   ・USB 輸入可選 720p、1080p 或最高，顯示中也能切換，並標示實際收到的規格
+ *   ・名稱改為手機/平板投影，以及 USB 輸入（手機/平板投影，不用掃碼）
+ *   ・電腦與手機都說明掃碼投影不傳送 App 聲音；手機麥克風沒有從喇叭播出時會提醒
  * 20261227_v9（2026-12-27）
  *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
  *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
@@ -25,15 +31,9 @@
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
  *   ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
  *   ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
- * 20261227_v5（2026-12-27）
- *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
- *   ・可播放測試音，並測試能否錄到電腦聲音
- *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
- *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
- *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
- *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  *
  * ── 更早版本（簡要）──
+ * 20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
  * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
@@ -63,7 +63,7 @@ let pc, dc, sig, live = false, done = false, vTx, aTx, cam = null, mic = null, f
 
 function info(t, m, spin = false) { $('iT').textContent = t; $('iM').textContent = m; $('spin').hidden = !spin; $('iC').hidden = true; $('iB').hidden = true; $('pInfo').hidden = false; $('pLive').hidden = true; }
 function stop(why) {
-  if (done) return; done = true; live = false; clearTimeout(connT); clearTimeout(dropT); clearTimeout(retryT); $('lv').close(); keep = null; saveKeep();
+  if (done) return; done = true; live = false; clearTimeout(connT); clearTimeout(dropT); clearTimeout(retryT); $('lv').close(); keep = null; saveKeep(); try { sessionStorage.removeItem('sc-snd'); } catch {}
   stopCam(); micOff(false); job = null; unplug();
   wake?.release().catch(() => {}); info(...WHY[why]);
 }
@@ -332,6 +332,9 @@ $('seek').onchange = () => { seeking = false; tx({ k: 'seek', s: $('seek').value
 
 /* ── 網址 ── */
 $('fUrl').onsubmit = (e) => { e.preventDefault(); const u = SC.cleanUrl($('iUrl').value); if (!u) return say('請輸入正確的網址，例如 https://www.example.com', 'e'); $('iUrl').value = u; tx({ k: 'url', u }); say('已傳送，等待電腦端開啟。'); };
+/* 聲音限制的提醒：按過「知道了」，同一次連線（含自動接回）不再出現 */
+try { $('sndN').hidden = sessionStorage.getItem('sc-snd') === '1'; } catch {}
+$('sndX').onclick = () => { $('sndN').hidden = true; try { sessionStorage.setItem('sc-snd', '1'); } catch {} };
 $('bEnd').onclick = askLeave;
 /* 離開網頁時馬上中斷，電腦立刻開始等待接回；用「上一頁／下一頁」回到這裡時接續 */
 window.addEventListener('pagehide', () => { if (!live) return; saveKeep(); live = false; unplug(); gone = true; if (keep) { back = true; backT = Date.now() + SC_CONFIG.KEEP_SECONDS * 1000; } });
