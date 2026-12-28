@@ -1,9 +1,14 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261228_v1
+  版本：20261228_v2
   
   ── 近 5 版更新概要 ──
+  20261228_v2（2026-12-28）
+    ・攝影機小視窗可用滑鼠、觸控或方向鍵移到任意位置，縮小版螢幕與錄影預覽都能拖曳，靠近角落會自動對齊
+    ・倒數時先檢查麥克風有沒有聲音，錄影中 5 秒沒有聲音就提醒，聲音恢復後提醒自動收起
+    ・錄影改為每秒寫入暫存，剛開始就中斷也能找回大部分內容
+    ・暫停後繼續錄影時重新計算無聲時間，避免誤報
   20261228_v1（2026-12-28）
     ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
     ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
@@ -28,13 +33,9 @@
     ・手機投影區與錄影區同寬，分成 QR code、連線步驟、有效時間三格
     ・相關選項歸到所屬模組，操作提示移到開始錄影旁
     ・修正開啟頁面後馬上錄影，暫存可能被誤刪而中斷的問題
-  20261227_v6（2026-12-27）
-    ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
-    ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
-    ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
-    ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
   
   ── 更早版本（簡要）──
+  20261227_v6　電腦聲音未開啟時先提醒
   20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
   20261227_v4　錄影預設值、刪除提示與固定存放資料夾
   20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
@@ -48,11 +49,11 @@
 <title>掃碼投影</title>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="icon.svg?v=20261228_v1">
-<link rel="manifest" href="app.webmanifest?v=20261228_v1">
-<link rel="stylesheet" href="../ui.css?v=20261228_v1">
-<link rel="stylesheet" href="receiver.css?v=20261228_v1">
-<link rel="stylesheet" href="recorder.css?v=20261228_v1">
+<link rel="icon" href="icon.svg?v=20261228_v2">
+<link rel="manifest" href="app.webmanifest?v=20261228_v2">
+<link rel="stylesheet" href="../ui.css?v=20261228_v2">
+<link rel="stylesheet" href="receiver.css?v=20261228_v2">
+<link rel="stylesheet" href="recorder.css?v=20261228_v2">
 </head>
 <body>
 <header id="top">
@@ -80,9 +81,9 @@
       <div class="acts"><button id="rTone" class="btn ghost" type="button">播放測試音</button><button id="rPcT" class="btn ghost" type="button">測試能否錄到</button></div>
     </div>
     <div class="mod rcam">
-      <div class="mh"><label class="chk"><input id="rCam" type="checkbox">攝影機</label><p class="note">勾選後會錄進影片，不想入鏡請取消。</p></div>
+      <div class="mh"><label class="chk"><input id="rCam" type="checkbox">攝影機</label><p class="note">會錄進影片，不想入鏡請取消。拖曳人像可移動位置。</p></div>
       <div class="cset">
-        <div class="cview"><div class="scr"><div id="rPip" class="pip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7z"/></svg><div id="rCamBox" hidden><video id="rCamV" muted playsinline></video></div></div><div id="rPos" class="pos" role="group" aria-label="小視窗位置"><button class="segb" type="button" data-v="tl">左上</button><button class="segb" type="button" data-v="tr">右上</button><button class="segb" type="button" data-v="bl">左下</button><button class="segb" type="button" data-v="br">右下</button></div></div><label class="chk"><input id="rMir" type="checkbox">左右鏡像</label></div>
+        <div class="cview"><div class="scr"><div id="rPip" class="pip" tabindex="0" role="group" aria-label="攝影機小視窗，可以拖曳，或用方向鍵移動" title="拖曳可以移動位置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7z"/></svg><div id="rCamBox" hidden><video id="rCamV" muted playsinline></video></div></div><div id="rPos" class="pos" role="group" aria-label="小視窗位置"><button class="segb" type="button" data-v="tl">左上</button><button class="segb" type="button" data-v="tr">右上</button><button class="segb" type="button" data-v="bl">左下</button><button class="segb" type="button" data-v="br">右下</button></div></div><label class="chk"><input id="rMir" type="checkbox">左右鏡像</label></div>
         <div class="cctl">
           <select id="rCamId" aria-label="選擇攝影機"></select>
           <div class="rrow"><span class="rlab">形狀</span><div id="rShape" class="seg" role="group" aria-label="小視窗形狀"><button class="segb" type="button" data-v="c">圓形</button><button class="segb" type="button" data-v="s">方形</button></div></div>
@@ -181,9 +182,9 @@
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　影音由手機直接傳到這台電腦，不經過中繼伺服器，投影內容關閉本頁後不留存。</footer>
-<script src="../config.js?v=20261228_v1"></script>
-<script src="../common.js?v=20261228_v1"></script>
-<script src="recorder.js?v=20261228_v1"></script>
-<script type="module" src="receiver.js?v=20261228_v1"></script>
+<script src="../config.js?v=20261228_v2"></script>
+<script src="../common.js?v=20261228_v2"></script>
+<script src="recorder.js?v=20261228_v2"></script>
+<script type="module" src="receiver.js?v=20261228_v2"></script>
 </body>
 </html>

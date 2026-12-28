@@ -1,7 +1,12 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261228_v1
+ * 版本：20261228_v2
  *
  * ── 近 5 版更新概要 ──
+ * 20261228_v2（2026-12-28）
+ *   ・攝影機小視窗可用滑鼠、觸控或方向鍵移到任意位置，縮小版螢幕與錄影預覽都能拖曳，靠近角落會自動對齊
+ *   ・倒數時先檢查麥克風有沒有聲音，錄影中 5 秒沒有聲音就提醒，聲音恢復後提醒自動收起
+ *   ・錄影改為每秒寫入暫存，剛開始就中斷也能找回大部分內容
+ *   ・暫停後繼續錄影時重新計算無聲時間，避免誤報
  * 20261228_v1（2026-12-28）
  *   ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
  *   ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
@@ -26,13 +31,9 @@
  *   ・手機投影區與錄影區同寬，分成 QR code、連線步驟、有效時間三格
  *   ・相關選項歸到所屬模組，操作提示移到開始錄影旁
  *   ・修正開啟頁面後馬上錄影，暫存可能被誤刪而中斷的問題
- * 20261227_v6（2026-12-27）
- *   ・沒收到電腦聲音時先攔下來，可重新選擇，或不錄電腦聲音繼續
- *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
- *   ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
- *   ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
  *
  * ── 更早版本（簡要）──
+ * 20261227_v6　電腦聲音未開啟時先提醒
  * 20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
  * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
@@ -53,9 +54,9 @@
 .mod .segb{min-width:3em;padding:0 11px;white-space:nowrap}.mod .acts>.btn{padding:0 14px}
 .line{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:var(--ctl)}.line select{flex:1 1 12em;width:auto}
 .cset{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center}.cview{flex:1 1 15em;max-width:26em}.scr{position:relative;aspect-ratio:16/9;border:2px solid #B8AE9E;border-radius:10px;background:var(--sup);overflow:hidden}.cctl{flex:1 1 13em;display:flex;flex-direction:column;gap:6px}.cctl .rrow{grid-template-columns:2.6em minmax(0,1fr)}
-/* 縮小版螢幕：四個按鈕放在實際的角落，小視窗的位置、大小、形狀與影片相同 */
+/* 縮小版螢幕：四個按鈕放在實際的角落，也可以直接拖曳；小視窗的位置、大小、形狀與影片相同 */
 .pos .segb{position:absolute;border:1.5px solid var(--line);border-radius:8px}.pos [data-v^=t]{top:3%}.pos [data-v^=b]{bottom:3%}.pos [data-v$=l]{left:1.7%}.pos [data-v$=r]{right:1.7%}.pos .segb.on{opacity:0}.pos .segb.on:focus-visible{opacity:1}
-.pip{position:absolute;aspect-ratio:1;height:28%;overflow:hidden;border:2px solid #FFFDF9;outline:1.5px solid var(--main);border-radius:8%;background:var(--main);color:#fff;pointer-events:none}.pip.c{border-radius:50%}.pip.s{height:20%}.pip.l{height:38%}.pip svg{display:block;width:100%;height:100%;fill:currentColor}
+.pip{position:absolute;aspect-ratio:1;height:28%;overflow:hidden;border:2px solid #FFFDF9;outline:1.5px solid var(--main);border-radius:8%;background:var(--main);color:#fff;z-index:1;cursor:grab;touch-action:none;user-select:none}.pip:active{cursor:grabbing}.pip:focus-visible{outline:3px solid var(--acc)}.pip>*{pointer-events:none}.pip.c{border-radius:50%}.pip.s{height:20%}.pip.l{height:38%}.pip svg{display:block;width:100%;height:100%;fill:currentColor}
 .pip.tl{left:1.7%;top:3%}.pip.tr{right:1.7%;top:3%}.pip.bl{left:1.7%;bottom:3%}.pip.br{right:1.7%;bottom:3%}
 .rlab{font-weight:600}
 .chk{display:inline-flex;gap:8px;align-items:center;min-height:var(--ctl-t);cursor:pointer}.chk input{width:20px;height:20px;accent-color:var(--main);flex:none}
@@ -78,7 +79,7 @@ select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--
 #aSel i{position:absolute;width:16px;height:16px;margin:-8px;background:#fff;border:2px solid var(--main);border-radius:3px}#aSel [data-h*=n]{top:0}#aSel [data-h*=s]{top:100%}#aSel [data-h*=w]{left:0}#aSel [data-h*=e]{left:100%}#aSel [data-h=n],#aSel [data-h=s]{left:50%;cursor:ns-resize}#aSel [data-h=e],#aSel [data-h=w]{top:50%;cursor:ew-resize}#aSel [data-h=nw],#aSel [data-h=se]{cursor:nwse-resize}#aSel [data-h=ne],#aSel [data-h=sw]{cursor:nesw-resize}
 .aset{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;font-weight:600}.aset input{width:5.5em;min-height:var(--ctl-t);padding:0 8px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-align:end}.aset .btn{min-height:var(--ctl-t);padding:0 12px;font-weight:400}
 .rgo{display:flex;flex-wrap:wrap;gap:10px}.rgo #rGo{flex:1;min-width:13em}
-#rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
+#rPrev{touch-action:none;display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
 #rList{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
 #rList li{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}#rList b{overflow-wrap:anywhere}
 #rList video,#rList audio{display:block;width:100%;max-height:200px;background:#1E1C1A;border-radius:8px;margin:8px 0}#rList audio{background:none}
