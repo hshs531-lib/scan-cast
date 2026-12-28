@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v9
+ * 版本：20261228_v1
  *
  * ── 近 5 版更新概要 ──
+ * 20261228_v1（2026-12-28）
+ *   ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
+ *   ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
+ *   ・USB 輸入可選 720p、1080p 或最高，顯示中也能切換，並標示實際收到的規格
+ *   ・名稱改為手機/平板投影，以及 USB 輸入（手機/平板投影，不用掃碼）
+ *   ・電腦與手機都說明掃碼投影不傳送 App 聲音；手機麥克風沒有從喇叭播出時會提醒
  * 20261227_v9（2026-12-27）
  *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
  *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
@@ -25,15 +31,9 @@
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
  *   ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
  *   ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
- * 20261227_v5（2026-12-27）
- *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
- *   ・可播放測試音，並測試能否錄到電腦聲音
- *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
- *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
- *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
- *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  *
  * ── 更早版本（簡要）──
+ * 20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
  * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
@@ -53,6 +53,8 @@ footer{text-align:center;padding:10px 5% 16px}
 @container (min-width:62em){.wait{grid-template-columns:auto minmax(0,1.7fr) minmax(0,1fr)}.wtime{grid-column:auto}}
 .wait .wusb{grid-column:1/-1}.wusb .msg{min-height:0}
 .urow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end}.uf{flex:1 1 15em;display:grid;gap:4px}.urow .acts{flex:1 1 15em}
+.warn{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 10px;padding:10px 14px;border:1.5px solid var(--acc);border-radius:12px;background:var(--acc-bg);color:var(--acc-ink)}.uf.ur{flex:0 1 8em}
+#tools select{width:auto;min-height:var(--ctl)}#uSpec{background:rgba(30,28,26,.7);color:#fff;padding:4px 12px;border-radius:99px;font-size:var(--fs-note);white-space:nowrap}
 .wstep ol{list-style:none;counter-reset:s;margin:0;padding:0;flex:1;display:grid;grid-auto-rows:1fr;gap:8px}
 .wstep li{counter-increment:s;display:flex;align-items:center;gap:14px;padding:8px 14px;border-radius:10px;background:var(--bg);font-size:calc(var(--fs-body)*1.15)}
 .wstep li::before{content:counter(s);flex:none;display:grid;place-items:center;width:2em;height:2em;border-radius:50%;background:var(--main);color:#fff;font-weight:700}
@@ -66,7 +68,7 @@ footer{text-align:center;padding:10px 5% 16px}
 .host{font-size:var(--fs-h2);font-weight:700;overflow-wrap:anywhere}.full{overflow-wrap:anywhere;max-height:6em;overflow:auto}
 .hold{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(680px,94%);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:var(--acc-bg);color:var(--acc-ink);border-radius:12px;padding:12px 16px;z-index:4}.hold>div{flex:1 1 16em}.hold p{margin:0}#hLeft{font-size:var(--fs-h2);font-variant-numeric:tabular-nums}
 .toast{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:var(--acc-bg);color:var(--acc-ink);padding:8px 16px;border-radius:10px;font-weight:600;z-index:4;max-width:90%;margin:0}
-#tools{position:absolute;right:12px;top:12px;display:flex;gap:8px;align-items:center;z-index:2;opacity:.25;transition:opacity .2s}
+#tools{position:absolute;right:12px;top:12px;max-width:calc(100% - 24px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center;z-index:2;opacity:.25;transition:opacity .2s}
 #stage:hover #tools,#tools:focus-within{opacity:1}
 #who{background:rgba(30,28,26,.7);color:#fff;padding:4px 12px;border-radius:99px;font-size:var(--fs-note)}
 @media (hover:none){#tools{opacity:1}}

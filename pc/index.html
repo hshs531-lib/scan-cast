@@ -1,9 +1,15 @@
 <!DOCTYPE html>
 <!--
   版本紀錄 掃碼投影 
-  版本：20261227_v9
+  版本：20261228_v1
   
   ── 近 5 版更新概要 ──
+  20261228_v1（2026-12-28）
+    ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
+    ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
+    ・USB 輸入可選 720p、1080p 或最高，顯示中也能切換，並標示實際收到的規格
+    ・名稱改為手機/平板投影，以及 USB 輸入（手機/平板投影，不用掃碼）
+    ・電腦與手機都說明掃碼投影不傳送 App 聲音；手機麥克風沒有從喇叭播出時會提醒
   20261227_v9（2026-12-27）
     ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
     ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
@@ -27,15 +33,9 @@
     ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
     ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
     ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
-  20261227_v5（2026-12-27）
-    ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
-    ・可播放測試音，並測試能否錄到電腦聲音
-    ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
-    ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
-    ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
-    ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
   
   ── 更早版本（簡要）──
+  20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
   20261227_v4　錄影預設值、刪除提示與固定存放資料夾
   20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
   20261227_v2　修正無法透過 PeerJS 公用服務配對
@@ -48,11 +48,11 @@
 <title>掃碼投影</title>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="icon.svg?v=20261227_v9">
-<link rel="manifest" href="app.webmanifest?v=20261227_v9">
-<link rel="stylesheet" href="../ui.css?v=20261227_v9">
-<link rel="stylesheet" href="receiver.css?v=20261227_v9">
-<link rel="stylesheet" href="recorder.css?v=20261227_v9">
+<link rel="icon" href="icon.svg?v=20261228_v1">
+<link rel="manifest" href="app.webmanifest?v=20261228_v1">
+<link rel="stylesheet" href="../ui.css?v=20261228_v1">
+<link rel="stylesheet" href="receiver.css?v=20261228_v1">
+<link rel="stylesheet" href="recorder.css?v=20261228_v1">
 </head>
 <body>
 <header id="top">
@@ -62,42 +62,43 @@
 </header>
 <section id="rPanel" class="card" aria-label="螢幕錄影" hidden>
   <div class="rhead"><h2>螢幕錄影</h2><button id="rClose" class="btn ghost" type="button">收合</button></div>
-  <div class="mod rtop" data-lock><span class="rlab">錄影範圍</span><div id="rSrc" class="seg" role="group" aria-label="錄影範圍"><button class="segb" type="button" data-v="tab">投影分頁</button><button class="segb" type="button" data-v="window">視窗</button><button class="segb" type="button" data-v="screen">整個螢幕</button><button class="segb" type="button" data-v="audio">只錄聲音</button></div><div class="checks"><label class="chk"><input id="rCount" type="checkbox">倒數 3 秒</label><label class="chk"><input id="rCur" type="checkbox">錄滑鼠游標</label></div></div>
+  <div class="mod rtop" data-lock><span class="rlab">錄影範圍</span><div id="rSrc" class="seg" role="group" aria-label="錄影範圍"><button class="segb" type="button" data-v="tab">投影分頁</button><button class="segb" type="button" data-v="window">視窗</button><button class="segb" type="button" data-v="screen">全螢幕</button><button class="segb" type="button" data-v="area">自選範圍</button><button class="segb" type="button" data-v="audio">只錄聲音</button></div><div class="checks"><label class="chk"><input id="rCount" type="checkbox">倒數 3 秒</label><label class="chk"><input id="rCur" type="checkbox">錄滑鼠游標</label></div></div>
   <div class="rgrid">
     <div class="mod">
-      <div class="mh"><label class="rlab" for="rMicId">麥克風</label></div>
-      <select id="rMicId"></select><p id="rMicU" class="note"></p>
-      <div class="volr"><input id="rMicVol" type="range" min="0" max="200" step="5" aria-label="麥克風音量"><span id="rMicVolN"></span></div>
-      <div class="volr"><div class="bar meter"><i id="rMeter"></i></div><span id="rMicS" class="mst"></span></div>
+      <div class="mh"><label class="rlab" for="rMicId">麥克風</label><p id="rMicN" class="note"></p></div>
+      <div class="line"><select id="rMicId"></select><span data-lock><label class="chk"><input id="rNoise" type="checkbox">麥克風降噪</label></span></div>
+      <p id="rMicU" class="note"></p>
+      <div class="volr"><b>音量</b><input id="rMicVol" type="range" min="0" max="200" step="5" aria-label="麥克風音量"><span id="rMicVolN"></span></div>
+      <div class="volr"><b>即時</b><div class="bar meter"><i id="rMeter"></i></div><span id="rMicS" class="mst"></span></div>
       <div class="acts"><button id="rTest" class="btn ghost" type="button">測試麥克風</button><button id="rTry" class="btn ghost" type="button">錄 3 秒試聽</button></div>
-      <div data-lock><label class="chk"><input id="rNoise" type="checkbox">麥克風降噪</label></div>
-      <p id="rMicN" class="note end"></p>
-    </div>
-    <div class="mod">
-      <div class="mh"><label class="chk"><input id="rCam" type="checkbox">攝影機</label></div>
-      <select id="rCamId" aria-label="選擇攝影機"></select>
-      <div class="rrow"><span class="rlab">小視窗</span><div class="acts"><div id="rShape" class="seg" role="group" aria-label="小視窗形狀"><button class="segb" type="button" data-v="c">圓形</button><button class="segb" type="button" data-v="s">方形</button></div><div id="rSize" class="seg" role="group" aria-label="小視窗大小"><button class="segb" type="button" data-v="s">小</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="l">大</button></div></div></div>
-      <div class="rrow"><span class="rlab">位置</span><div id="rPos" class="seg" role="group" aria-label="小視窗位置"><button class="segb" type="button" data-v="br">右下</button><button class="segb" type="button" data-v="bl">左下</button><button class="segb" type="button" data-v="tr">右上</button><button class="segb" type="button" data-v="tl">左上</button></div></div>
-      <div class="acts"><button id="rCamP" class="btn ghost" type="button">預覽攝影機</button><label class="chk"><input id="rMir" type="checkbox">左右鏡像</label></div>
-      <div id="rCamBox" hidden><video id="rCamV" muted playsinline></video></div>
-      <p class="note end">勾選時，開始錄影就會開啟攝影機，並把畫面錄進影片。不想入鏡請先取消。</p>
     </div>
     <div class="mod">
       <div class="mh" data-lock><label class="chk"><input id="rPc" type="checkbox">電腦聲音</label></div>
-      <div class="volr"><input id="rPcVol" type="range" min="0" max="200" step="5" aria-label="電腦聲音音量"><span id="rPcVolN"></span></div>
-      <div class="volr"><div class="bar meter"><i id="rPcMeter"></i></div><span class="mst"></span></div>
+      <div class="line"><label class="chk"><input id="rSpk" type="checkbox">手機聲音從喇叭播出</label></div>
+      <div class="volr"><b>音量</b><input id="rPcVol" type="range" min="0" max="200" step="5" aria-label="電腦聲音音量"><span id="rPcVolN"></span></div>
+      <div class="volr"><b>即時</b><div class="bar meter"><i id="rPcMeter"></i></div><span id="rPcS" class="mst"></span></div>
       <div class="acts"><button id="rTone" class="btn ghost" type="button">播放測試音</button><button id="rPcT" class="btn ghost" type="button">測試能否錄到</button></div>
-      <div><label class="chk"><input id="rSpk" type="checkbox">手機聲音從喇叭播出</label></div>
-      <p class="note end">錄整個螢幕時，每次都要在分享視窗打開「分享時包含系統音訊」，Chrome 不允許網頁代為開啟。</p>
     </div>
-    <div class="mod">
+    <div class="mod rcam">
+      <div class="mh"><label class="chk"><input id="rCam" type="checkbox">攝影機</label><p class="note">勾選後會錄進影片，不想入鏡請取消。</p></div>
+      <div class="cset">
+        <div class="cview"><div class="scr"><div id="rPip" class="pip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7z"/></svg><div id="rCamBox" hidden><video id="rCamV" muted playsinline></video></div></div><div id="rPos" class="pos" role="group" aria-label="小視窗位置"><button class="segb" type="button" data-v="tl">左上</button><button class="segb" type="button" data-v="tr">右上</button><button class="segb" type="button" data-v="bl">左下</button><button class="segb" type="button" data-v="br">右下</button></div></div><label class="chk"><input id="rMir" type="checkbox">左右鏡像</label></div>
+        <div class="cctl">
+          <select id="rCamId" aria-label="選擇攝影機"></select>
+          <div class="rrow"><span class="rlab">形狀</span><div id="rShape" class="seg" role="group" aria-label="小視窗形狀"><button class="segb" type="button" data-v="c">圓形</button><button class="segb" type="button" data-v="s">方形</button></div></div>
+          <div class="rrow"><span class="rlab">大小</span><div id="rSize" class="seg" role="group" aria-label="小視窗大小"><button class="segb" type="button" data-v="s">小</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="l">大</button></div></div>
+          <div class="acts"><button id="rCamP" class="btn ghost" type="button">預覽攝影機</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="mod rset">
       <div class="mh"><span class="rlab">畫質與存放</span></div>
       <div class="rrow" data-lock><span class="rlab">每秒格數</span><div id="rFps" class="seg" role="group" aria-label="每秒格數"><button class="segb" type="button" data-v="15">15</button><button class="segb" type="button" data-v="30">30</button><button class="segb" type="button" data-v="60">60</button></div></div>
       <div class="rrow" data-lock><span class="rlab">畫質</span><div id="rQ" class="seg" role="group" aria-label="畫質"><button class="segb" type="button" data-v="l">低</button><button class="segb" type="button" data-v="m">中</button><button class="segb" type="button" data-v="h">高</button></div></div>
       <div class="rrow" data-lock><span class="rlab">解析度上限</span><div id="rRes" class="seg" role="group" aria-label="解析度上限"><button class="segb" type="button" data-v="720">720p</button><button class="segb" type="button" data-v="1080">1080p</button><button class="segb" type="button" data-v="0">原始</button></div></div>
       <div class="rrow"><span class="rlab">存放位置</span><p id="rDir"></p></div>
       <div class="acts"><button id="rDirB" class="btn ghost" type="button">指定資料夾</button><button id="rDirX" class="btn ghost" type="button" hidden>改回每次詢問</button></div>
-      <p class="note end">Chrome 不允許選「桌面」「文件」「下載」本身時，請在裡面新增一個資料夾再選。</p>
+      <p id="rDirN" class="note" hidden>Chrome 不允許選「桌面」「文件」「下載」本身時，請在裡面新增一個資料夾再選。</p>
     </div>
   </div>
   <div class="mod rend">
@@ -109,6 +110,14 @@
   <div id="rOut" class="mod" hidden><p class="rlab">還沒儲存的錄影</p><ul id="rList"></ul></div>
 </section>
 <dialog id="rAsk" class="card" aria-labelledby="rAskT"><p id="rAskT"></p><div class="acts"><button id="rAskY" class="btn" type="button">確定</button><button id="rAskN" class="btn ghost" type="button">取消</button></div></dialog>
+<dialog id="aDlg" class="card" aria-labelledby="aT">
+  <h2 id="aT">選擇錄影範圍</h2>
+  <p class="note">在畫面上拖出範圍；拖曳框內可移動，拉邊角可調整大小，方向鍵可微調。範圍固定在螢幕上，錄影中請不要搬動視窗。</p>
+  <div id="aBox"><canvas id="aCv" aria-label="螢幕截圖"></canvas><div id="aSel" tabindex="0" role="group" aria-label="錄影範圍，可用方向鍵移動"><i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i></div></div>
+  <div class="aset"><label>寬 <input id="aW" type="text" inputmode="numeric" autocomplete="off" maxlength="5"></label><span aria-hidden="true">×</span><label>高 <input id="aH" type="text" inputmode="numeric" autocomplete="off" maxlength="5"></label><div id="aPre" class="acts" role="group" aria-label="常用尺寸"></div></div>
+  <p id="aMsg" class="msg" role="status"></p>
+  <div class="acts"><button id="aGo" class="btn" type="button">用這個範圍錄影</button><button id="aRe" class="btn ghost" type="button">3 秒後重新擷取</button><button id="aX" class="btn ghost" type="button">取消</button></div>
+</dialog>
 <audio id="spk" autoplay muted></audio>
 <audio id="uSnd" autoplay></audio>
 <main>
@@ -123,9 +132,10 @@
     </form>
   </section>
 
-  <section id="pWait" class="card" aria-label="手機投影" hidden>
-    <h2>手機投影</h2>
+  <section id="pWait" class="card" aria-label="手機/平板投影" hidden>
+    <h2>手機/平板投影</h2>
     <div class="wait">
+      <div class="warn" role="note"><b>掃碼投影不會傳送手機 App 的聲音。</b><span>相機和照片只有畫面；傳送影片時，聲音由電腦播出。需要手機的完整畫面和聲音，請改用下方的「USB 輸入」，或使用無線鏡像。</span></div>
       <div class="mod wqr"><canvas id="qr" role="img" aria-label="連線用 QR code"></canvas></div>
       <div class="mod wstep"><div class="mh"><h3 class="rlab">用手機或平板的相機掃描</h3></div>
         <ol><li>打開 iPad、手機或平板的內建相機，對準 QR code。</li><li>點選跳出的網址。</li><li>回到這台電腦按「允許」。</li></ol></div>
@@ -133,10 +143,11 @@
         <b id="left"></b><p class="note">每個 QR code 只能用一次。</p>
         <p id="mWait" class="msg" role="status"></p>
         <button id="bNew" class="btn ghost" type="button">換一個 QR code</button></div>
-      <div class="mod wusb"><div class="mh"><h3 class="rlab">USB 輸入（手機整個畫面，不用掃碼）</h3></div>
+      <div class="mod wusb"><div class="mh"><h3 class="rlab">USB 輸入（手機/平板投影，不用掃碼）</h3></div>
         <div class="urow">
           <label class="uf"><span class="rlab">影像來源</span><select id="uV"></select></label>
           <label class="uf"><span class="rlab">聲音來源</span><select id="uA"></select></label>
+          <label class="uf ur"><span class="rlab">輸入解析度</span><select id="uR"><option value="720">720p</option><option value="1080">1080p</option><option value="max">最高</option></select></label>
           <div class="acts"><button id="uFind" class="btn ghost" type="button">尋找裝置</button><button id="uGo" class="btn" type="button">開始顯示</button></div>
         </div>
         <p id="uMsg" class="msg" role="status"></p>
@@ -165,13 +176,14 @@
     <div id="xfer" class="over" hidden><p id="xferT"></p><div class="bar"><i id="xferB"></i></div></div>
     <div id="ask2" class="over" hidden><p><b>對方想開啟網址</b></p><p class="host" id="uHost"></p><p class="note full" id="uFull"></p><div class="acts"><button id="bOpen" class="btn" type="button">開啟</button><button id="bSkip" class="btn ghost" type="button">略過</button></div></div>
     <p id="mStage" class="toast" role="status" hidden></p>
-    <div id="tools"><span id="who"></span><button id="bFull" class="btn ghost" type="button">全螢幕</button><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
+    <div id="micN" class="hold" role="status" hidden><div><b>正在收手機麥克風，但目前不從喇叭播出。</b><p class="note">錄影時會錄進影片。</p></div><button id="micP" class="btn" type="button">從喇叭播出</button><button id="micX" class="btn ghost" type="button">知道了</button></div>
+    <div id="tools"><span id="who"></span><span id="uSpec" hidden></span><select id="uR2" aria-label="輸入解析度" hidden><option value="720">720p</option><option value="1080">1080p</option><option value="max">最高</option></select><button id="bFull" class="btn ghost" type="button">全螢幕</button><button id="bEnd" class="btn danger" type="button">結束投影</button></div>
   </section>
 </main>
 <footer class="note"><span id="ver"></span>　影音由手機直接傳到這台電腦，不經過中繼伺服器，投影內容關閉本頁後不留存。</footer>
-<script src="../config.js?v=20261227_v9"></script>
-<script src="../common.js?v=20261227_v9"></script>
-<script src="recorder.js?v=20261227_v9"></script>
-<script type="module" src="receiver.js?v=20261227_v9"></script>
+<script src="../config.js?v=20261228_v1"></script>
+<script src="../common.js?v=20261228_v1"></script>
+<script src="recorder.js?v=20261228_v1"></script>
+<script type="module" src="receiver.js?v=20261228_v1"></script>
 </body>
 </html>

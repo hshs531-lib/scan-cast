@@ -1,7 +1,13 @@
 /** 版本紀錄 掃碼投影 
- * 版本：20261227_v9
+ * 版本：20261228_v1
  *
  * ── 近 5 版更新概要 ──
+ * 20261228_v1（2026-12-28）
+ *   ・錄影面板緊縮：上排聲音、下排畫面，小視窗位置改在縮小版螢幕的四個角落選擇
+ *   ・錄影範圍新增自選範圍，可在截圖上拖曳、輸入寬高或選常用尺寸；整個螢幕改名為全螢幕
+ *   ・USB 輸入可選 720p、1080p 或最高，顯示中也能切換，並標示實際收到的規格
+ *   ・名稱改為手機/平板投影，以及 USB 輸入（手機/平板投影，不用掃碼）
+ *   ・電腦與手機都說明掃碼投影不傳送 App 聲音；手機麥克風沒有從喇叭播出時會提醒
  * 20261227_v9（2026-12-27）
  *   ・手機按返回或「結束投影」時先詢問，並停用下拉重新整理與滑動返回；電腦按「結束投影」也會先詢問
  *   ・中斷後保留最後畫面，手機 2 分鐘內回到原分頁會自動接回，不用重新掃碼，並恢復相機與麥克風
@@ -25,15 +31,9 @@
  *   ・開始前提醒打開「分享時包含系統音訊」，並改正頁面上的開關名稱
  *   ・錄影中電腦聲音 10 秒沒有訊號會提醒，錄影不中斷
  *   ・沒有錄到電腦聲音的影片，會在清單和完成訊息中註明
- * 20261227_v5（2026-12-27）
- *   ・麥克風可即時監測音量、錄 3 秒試聽，錄影中 10 秒沒有聲音會提醒
- *   ・可播放測試音，並測試能否錄到電腦聲音
- *   ・沒有麥克風或攝影機的電腦會提示並照常錄影，接上後自動偵測
- *   ・同一時間只用一個麥克風，手機可當麥克風，電腦正在收音時會先詢問
- *   ・手機聲音直接錄進影片，預設不從喇叭播出；開啟回音消除與音量限制
- *   ・錄影可加入攝影機小視窗，預設勾選，可改形狀、大小、位置與鏡像
  *
  * ── 更早版本（簡要）──
+ * 20261227_v5　麥克風監測、手機當麥克風、攝影機小視窗
  * 20261227_v4　錄影預設值、刪除提示與固定存放資料夾
  * 20261227_v3　新增電腦接收網頁、螢幕錄影與截圖
  * 20261227_v2　修正無法透過 PeerJS 公用服務配對
@@ -42,28 +42,41 @@
 /* 版面：每個功能一個框。外框 .card 是系統，內框 .mod 是模組；依面板寬度排成四欄、兩欄或一欄，不會有落單的框 */
 #rPanel{width:90%;max-width:1600px;margin:16px auto 0;container-type:inline-size}
 #rPanel,#pWait{border:1.5px solid #B8AE9E}
-.mod{border:1.5px solid #D3CABC;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}.mod p{margin:0}.mod p:empty{display:none}
-.mh{border-bottom:1.5px solid #D3CABC;padding-bottom:8px;font-weight:600}.mh .rlab{display:flex;align-items:center;min-height:var(--ctl-t);margin:0;font-size:inherit}.rgrid>.mod{justify-content:space-between}
+.mod{border:1.5px solid #D3CABC;border-radius:12px;padding:8px 14px 10px;display:flex;flex-direction:column;gap:7px}.mod p{margin:0}.mod p:empty{display:none}
+.mh{border-bottom:1.5px solid #D3CABC;padding-bottom:3px;font-weight:600;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px}.mh .note{font-weight:400}.mh .rlab{display:flex;align-items:center;min-height:var(--ctl-t);margin:0;font-size:inherit}.rgrid>.mod{justify-content:space-between}
 .rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.rhead h2{margin:0}
 .rgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0}
-@container (min-width:43em){.rgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (min-width:84em){.rgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.rrow{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:6px 10px;align-items:center}
-.mod .seg{display:grid;flex:1 1 auto}.mod .segb{min-width:0;padding:0 6px;white-space:nowrap}.mod .acts>.btn{flex:1 1 auto;padding:0 12px}
+/* 兩欄時上排是聲音，下排是畫面；攝影機較寬、畫質較窄 */
+@container (min-width:43em){.rgrid{grid-template-columns:repeat(24,minmax(0,1fr))}.rgrid>.mod{grid-column:span 12}.rgrid>.rcam{grid-column:span 14}.rgrid>.rset{grid-column:span 10}.mod.rset .segb{min-width:2.8em;padding:0 7px}}
+@container (min-width:90em){.rgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr) minmax(0,.95fr)}.rgrid>.mod.mod{grid-column:auto}}
+.rrow{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:6px 10px;align-items:center}.rrow .seg{justify-self:start}
+.mod .segb{min-width:3em;padding:0 11px;white-space:nowrap}.mod .acts>.btn{padding:0 14px}
+.line{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:var(--ctl)}.line select{flex:1 1 12em;width:auto}
+.cset{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center}.cview{flex:1 1 15em;max-width:26em}.scr{position:relative;aspect-ratio:16/9;border:2px solid #B8AE9E;border-radius:10px;background:var(--sup);overflow:hidden}.cctl{flex:1 1 13em;display:flex;flex-direction:column;gap:6px}.cctl .rrow{grid-template-columns:2.6em minmax(0,1fr)}
+/* 縮小版螢幕：四個按鈕放在實際的角落，小視窗的位置、大小、形狀與影片相同 */
+.pos .segb{position:absolute;border:1.5px solid var(--line);border-radius:8px}.pos [data-v^=t]{top:3%}.pos [data-v^=b]{bottom:3%}.pos [data-v$=l]{left:1.7%}.pos [data-v$=r]{right:1.7%}.pos .segb.on{opacity:0}.pos .segb.on:focus-visible{opacity:1}
+.pip{position:absolute;aspect-ratio:1;height:28%;overflow:hidden;border:2px solid #FFFDF9;outline:1.5px solid var(--main);border-radius:8%;background:var(--main);color:#fff;pointer-events:none}.pip.c{border-radius:50%}.pip.s{height:20%}.pip.l{height:38%}.pip svg{display:block;width:100%;height:100%;fill:currentColor}
+.pip.tl{left:1.7%;top:3%}.pip.tr{right:1.7%;top:3%}.pip.bl{left:1.7%;bottom:3%}.pip.br{right:1.7%;bottom:3%}
 .rlab{font-weight:600}
 .chk{display:inline-flex;gap:8px;align-items:center;min-height:var(--ctl-t);cursor:pointer}.chk input{width:20px;height:20px;accent-color:var(--main);flex:none}
 .checks{display:flex;flex-wrap:wrap;gap:4px 20px}
-.volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:4.4em;text-align:end;font-variant-numeric:tabular-nums}
+.volr b{font-weight:600;flex:none}.volr{display:flex;gap:10px;align-items:center}.volr input{flex:1;accent-color:var(--main)}.volr span{width:4.4em;text-align:end;font-variant-numeric:tabular-nums}
 select{width:100%;min-height:var(--ctl);padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit}
 #rDir{overflow-wrap:anywhere}
 .meter{flex:1;height:10px;margin:0}.meter i{transition:width .08s linear}
-.rtop{flex-flow:row wrap;align-items:center;gap:8px 20px}.rtop .seg{flex:1 1 24em}
-.volr .mst{width:4.9em;font-size:var(--fs-note);font-weight:600}.mst.ok{color:var(--main)}.mst.e{color:var(--err)}
-#rCamBox{display:grid;place-items:center}#rCamV{display:block;width:180px;height:180px;object-fit:cover;background:#1E1C1A;border-radius:10px}#rCamV.cir{border-radius:50%}#rCamV.mir{transform:scaleX(-1)}
+.rtop{flex-flow:row wrap;align-items:center;gap:8px 20px}.rtop .seg{max-width:100%}@container (max-width:30em){.rtop .seg{display:grid;grid-auto-flow:row;grid-template-columns:repeat(3,1fr);width:100%}.rtop .segb{border:0;box-shadow:0 0 0 .75px var(--line);padding:0 4px}}
+.volr .mst{width:4.9em;font-size:var(--fs-note);font-weight:600}.mst.ok{color:var(--main)}.mst.e{color:var(--err)}.mst:empty::before{content:"尚未測試";color:var(--mute);font-weight:400}
+#rCamBox{position:absolute;inset:0}#rCamV{display:block;width:100%;height:100%;object-fit:cover;background:#1E1C1A}#rCamV.mir{transform:scaleX(-1)}
 .rend .msg{min-height:0}
 @container (min-width:43em){.rend:has(>#rPrevBox:not([hidden])){display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:16px}#rPrevBox{grid-row:span 3}#rPrevBox #rPrev{width:auto;max-width:300px;max-height:170px;margin:0}}
 .hint{flex:3 1 22em;display:flex;align-items:center;padding:6px 12px;border-radius:10px;background:var(--acc-bg);color:var(--acc-ink);font-weight:600}
 #rAsk{max-width:min(480px,92vw);color:var(--ink)}#rAsk::backdrop{background:rgba(62,58,54,.45)}
+/* 自選範圍 */
+#aDlg{width:min(1100px,96vw);max-width:none;max-height:96vh;overflow:auto;color:var(--ink);padding:14px 18px}#aDlg::backdrop{background:rgba(62,58,54,.6)}#aDlg p{margin:0 0 8px}#aDlg .msg{min-height:1.6em}
+#aBox{position:relative;margin:0 auto 10px;overflow:hidden;border:1.5px solid #B8AE9E;touch-action:none;cursor:crosshair;user-select:none}#aCv{display:block;width:100%;height:100%}
+#aSel{position:absolute;border:2px solid #fff;outline:2px solid var(--main);box-shadow:0 0 0 9999px rgba(30,28,26,.55);cursor:move}#aSel:focus-visible{outline:4px solid var(--acc)}
+#aSel i{position:absolute;width:16px;height:16px;margin:-8px;background:#fff;border:2px solid var(--main);border-radius:3px}#aSel [data-h*=n]{top:0}#aSel [data-h*=s]{top:100%}#aSel [data-h*=w]{left:0}#aSel [data-h*=e]{left:100%}#aSel [data-h=n],#aSel [data-h=s]{left:50%;cursor:ns-resize}#aSel [data-h=e],#aSel [data-h=w]{top:50%;cursor:ew-resize}#aSel [data-h=nw],#aSel [data-h=se]{cursor:nwse-resize}#aSel [data-h=ne],#aSel [data-h=sw]{cursor:nesw-resize}
+.aset{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;font-weight:600}.aset input{width:5.5em;min-height:var(--ctl-t);padding:0 8px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-align:end}.aset .btn{min-height:var(--ctl-t);padding:0 12px;font-weight:400}
 .rgo{display:flex;flex-wrap:wrap;gap:10px}.rgo #rGo{flex:1;min-width:13em}
 #rPrev{display:block;width:100%;max-height:220px;object-fit:contain;background:#1E1C1A;border-radius:10px;margin-bottom:10px}
 #rList{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
